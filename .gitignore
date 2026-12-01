@@ -12,6 +12,5 @@ build/
 dist/
 
 
-# 客服世界（生成物）
-world.db
-world.db-journal
+# 桌面世界（生成的沙箱家目录 + 账本）
+.world/
