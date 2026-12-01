@@ -104,16 +104,11 @@ def build_agent(args: argparse.Namespace) -> tuple[Agent, Path | None]:
     tools = ToolRegistry()
     agent = Agent(
         client, tools,
-        on_text=print_stream,
         max_turns=args.max_turns,
         context_tokens=args.context_tokens,
         on_event=Tracer(trace_path, show_usage=args.show_usage),
     )
     return agent, trace_path
-
-
-def print_stream(piece: str) -> None:
-    print(piece, end="", flush=True)
 
 
 def repl(agent: Agent) -> None:
@@ -133,8 +128,8 @@ def repl(agent: Agent) -> None:
             continue
         if not task:
             continue
-        agent.run(task)
-        print()              # 流式内容已经打过了，只补一个换行
+        answer = agent.run(task)
+        print(answer)
         print(f"[usage] {agent.usage_report()}")
 
 
@@ -155,8 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"trace={trace_path}")
 
     if args.task:
-        agent.run(" ".join(args.task))
-        print()              # 流式内容已经打过了，只补一个换行
+        answer = agent.run(" ".join(args.task))
+        print(answer)
         print(f"[usage] {agent.usage_report()}")
         return 0
 

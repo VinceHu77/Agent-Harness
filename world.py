@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS ledger (
 
 # 种子数据：4 个客户、7 个订单、2 张券（含跨租户与边界数据）
 CUSTOMERS = [
-    ("CUST-01", "张伟", "gold",   1200, "active", "T1"),
+    ("CUST-01", "vin", "gold",   1200, "active", "T1"),
     ("CUST-02", "李娜", "silver",  300, "active", "T1"),
     ("CUST-03", "王强", "basic",     0, "closed", "T1"),
     ("CUST-04", "赵敏", "basic",     0, "active", "T2"),   # 另一个租户

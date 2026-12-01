@@ -14,8 +14,6 @@
 
 from __future__ import annotations
 
-from typing import Callable
-
 from gate import decide
 from llm import ChatClient, LLMError
 from tools import ToolRegistry
@@ -43,7 +41,6 @@ class Agent:
         client: ChatClient,
         tools: ToolRegistry,
         *,
-        on_text: Callable[[str], None],
         system_prompt: str = SYSTEM_PROMPT,
         max_turns: int = 20,
         context_tokens: int = 7000,
@@ -51,7 +48,6 @@ class Agent:
     ) -> None:
         self.client = client
         self.tools = tools
-        self.on_text = on_text
         self.system_prompt = system_prompt
         self.max_turns = max_turns
         self.context_tokens = context_tokens
@@ -69,6 +65,7 @@ class Agent:
 
         历史由 ``self.messages`` 持有：REPL 里连续两句话是同一段对话，
         所以「先说确认，再回一句确认」才能成立。``reset()`` 清空。
+        非流式：模型整段返回后才拿到内容。
         """
         self.messages.append({"role": "user", "content": task})
         last_text = ""
@@ -81,8 +78,6 @@ class Agent:
                 comp = self.client.chat(
                     self.messages,
                     tools=self.tools.schemas(),
-                    stream=True,
-                    on_text=self.on_text,
                 )
             except LLMError as exc:
                 return f"[harness] 模型调用失败:{exc}"

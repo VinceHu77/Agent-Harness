@@ -53,7 +53,7 @@ flowchart TB
         DB[("world.db<br/>customers / orders<br/>coupons / tickets / ledger")]
     end
 
-    LLM["llm.py ChatClient<br/>SSE 流式 / 重试 / 归一化"]
+    LLM["llm.py ChatClient<br/>非流式 / 重试 / 归一化"]
     API(["OpenAI 兼容服务<br/>api.deepseek.com 或本地"]) 
 
     CLI --> AGENT
@@ -98,7 +98,7 @@ flowchart TB
 │   每轮前置: 检查上轮 usage，超预算只告警                       │
 ├───────────────────────────────┬───────────────────────────────┤
 │ tools.py  Registry + cstools   │ llm.py  ChatClient            │
-│ 注册/执行/错误回填/截断         │ 重试/SSE/归一化                │
+│ 注册/执行/错误回填/截断         │ 重试/解析/归一化               │
 └───────────────────────────────┴───────────────────────────────┘
                                  │ HTTP POST {base_url}/chat/completions
                                  ▼
@@ -239,7 +239,7 @@ Agent(client, tools, on_text=...)
     ├─ messages.append(user)       历史跨多次 run 保留
     ├─ 每轮 _warn_if_over_budget()
     │   └─ 用上轮 usage.prompt_tokens 与阈值比较，超了发 context 事件（不裁剪）
-    ├─ client.chat(stream=True, on_text=...)
+    ├─ client.chat(messages, tools)   非流式，整段返回
     ├─ 没有 tool_calls → 返回文本（结束）
     └─ 有 tool_calls，逐个处理：
         ├─ gate.decide()           deny → 回填 "[error] 已拒绝（规则）：原因"
@@ -253,17 +253,11 @@ Agent(client, tools, on_text=...)
 
 ```
 ChatClient(base_url, model, ...)
-├─ chat(messages, tools, stream=True, on_text)
+├─ chat(messages, tools)
 │   ├─ 组装 payload                temperature / max_tokens / thinking=disabled
-│   └─ _post_with_retry()
-│       ├─ stream → _post_stream()
-│       │   ├─ Content-Type: text/event-stream → _consume_stream()
-│       │   │   ├─ 文本片段 → on_text()
-│       │   │   ├─ tool_calls 按 index 累积
-│       │   │   └─ usage / finish_reason
-│       │   └─ 服务端返回 JSON（忽略 stream）→ _parse()
-│       └─ 非流式 → _post() → _parse()
-└─ 重试                            网络错误退避 2 次；已输出过内容则不重试
+│   └─ _post_with_retry()          网络错误线性退避重试 2 次
+│       └─ _post()                 一次 HTTP POST，读完整 JSON
+└─ _parse(data)                    → Completion(content, tool_calls, finish_reason, usage)
 ```
 
 ### `harness.py` — 入口
@@ -275,12 +269,12 @@ main()
 ├─ build_agent()
 │   ├─ ChatClient(base_url, model, temperature, max_tokens)
 │   ├─ ToolRegistry()
-│   └─ Agent(..., on_text=print_stream)
+│   └─ Agent(client, tools, max_turns, context_tokens, on_event)
 ├─ 一次性任务 → agent.run(task)
 └─ repl(agent)
     ├─ /reset → agent.reset()
     ├─ /exit  → return
-    └─ agent.run(task)             print_stream 边收边打
+    └─ answer = agent.run(task); print(answer)
 
 Tracer(event)                      → 终端打印 + 追加 runs/run-*.jsonl
 ```
@@ -402,7 +396,7 @@ agent.usage_report() # 本会话累计："prompt=1160 completion=27 total=1187 c
 - 每轮结束都会打印一行 `[usage] ...` 汇总；
 - 加 `--show-usage` 可以逐轮看到 prompt / completion / 缓存命中量；
 - 超过 `--context-tokens` 时只打印一行 `[warning]`，**不裁剪历史**；
-- 流式请求靠 `stream_options: {"include_usage": true}` 拿到 usage（不加会永远是空）。
+- 请求是非流式的，`usage` 直接从响应体的 `data["usage"]` 读，不需要额外参数。
 
 `prompt_cache_hit_tokens` 是 DeepSeek 的前缀缓存命中量，命中部分按 1/50 价格计费，
 所以「估算总 token」和「实际花费」不是线性关系，看账单要结合这一项。
@@ -478,9 +472,6 @@ python3 scenarios.py --live     # 真实模型（需要 DEEPSEEK_API_KEY）
 6. **可观测。** 每次请求/响应/工具调用写入 `runs/run-*.jsonl`，出问题可回放。
 7. **会话有记忆。** `Agent.messages` 跨多次 `run()` 保留，所以「先问一句、再答『确认』」
    是同一段对话；`reset()` / REPL 的 `/reset` 清空。一次性任务不受影响。
-8. **流式输出（SSE，始终开启）。** `llm.chat(stream=True, on_text=...)` 边收边打印；
-   工具调用按 `index` 分片累积后还原成完整的 `ToolCall`。若服务端忽略 `stream`
-   返回普通 JSON，会自动退回非流式解析。流式中途断开不重试（避免重复输出）。
 
 ## 轨迹格式（`runs/run-*.jsonl`）
 
