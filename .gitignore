@@ -15,3 +15,13 @@ dist/
 # 客服世界（生成物）
 world.db
 world.db-journal
+
+# 评测临时世界
+.smoke-*/
+.csm-*/
+eval-cs-*/
+
+# 测试缓存
+.pytest_cache/
+
+.vscode/

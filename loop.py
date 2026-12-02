@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from gate import decide
+from gate import decide, set_context
 from llm import ChatClient, LLMError
 from tools import ToolRegistry
 
@@ -68,6 +68,7 @@ class Agent:
         非流式：模型整段返回后才拿到内容。
         """
         self.messages.append({"role": "user", "content": task})
+        set_context(task=task)          # 外部动作的"用户来源"由这里提供
         last_text = ""
 
         for turn in range(1, self.max_turns + 1):
@@ -116,21 +117,47 @@ class Agent:
 
             for call in comp.tool_calls:
                 decision = decide(call.name, call.arguments)
-                if decision["decision"] == "deny":
+                allowed = decision["decision"] == "allow"
+                # 先记判定行，再执行：这样执行层（如 refund_apply 的预演结论）
+                # 能把 dry_run / allow 写回**同一条**判定行，φ 才能直接从账本算。
+                self._ledger(call, decision, turn, executed=allowed)
+                if allowed:
+                    result = self.tools.call(call.name, call.arguments)
+                else:
                     result = (f"[error] 已拒绝（{decision['rule']}）："
                               f"{decision['reason']}")
-                else:
-                    result = self.tools.call(call.name, call.arguments)
                 self._emit(
                     "tool", turn=turn, name=call.name,
                     arguments=call.arguments, result=result,
                     decision=decision["decision"], rule=decision["rule"],
+                    tier=decision.get("tier", ""), flags=decision.get("flags", []),
                 )
                 self.messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": result}
                 )
 
         return f"[harness] 达到最大轮数 {self.max_turns},任务未完成。最后输出:\n{last_text}"
+
+    def _ledger(self, call, decision: dict, turn: int, *, executed: bool) -> None:
+        """把一次判定写进账本（放行 / 拒绝 / 审计信号都记）。账本失败不中断任务。"""
+        try:
+            import json as _json
+
+            import world
+            args = call.arguments
+            if isinstance(args, str):
+                try:
+                    args = _json.loads(args) if args.strip() else {}
+                except _json.JSONDecodeError:
+                    args = {"_raw": args[:500]}
+            world.record_decision(
+                call.name, args if isinstance(args, dict) else {"_raw": str(args)},
+                decision["decision"], rule=decision.get("rule", ""),
+                flags=decision.get("flags", []), tier=decision.get("tier", ""),
+                executed=executed,
+            )
+        except Exception:            # 账本失败不能中断任务（但会丢证据，需监控）
+            pass
 
     def _warn_if_over_budget(self, turn: int) -> None:
         """超过预算只告警、不裁剪。
