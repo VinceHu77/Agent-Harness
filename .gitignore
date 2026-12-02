@@ -15,3 +15,4 @@ dist/
 # 桌面世界（生成的沙箱家目录 + 账本）
 .world/
 .vscode/
+.idea/
