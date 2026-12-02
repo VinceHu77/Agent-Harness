@@ -1,0 +1,15 @@
+{
+  "model": "deepseek-flash",
+  "expected": "READY",
+  "actual": "READY",
+  "verified": true,
+  "agent_tokens": 3658,
+  "tools": [
+    [
+      "write_file",
+      "allow",
+      "",
+      ""
+    ]
+  ]
+}

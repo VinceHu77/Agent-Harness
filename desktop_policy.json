@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "scopes": {
+    ".": "space:desktop",
+    "Documents/审计留档": "space:records"
+  },
+  "facts": [
+    [
+      "principal:desktop",
+      "member",
+      "role:researcher"
+    ],
+    [
+      "role:researcher",
+      "member",
+      "role:editor"
+    ],
+    [
+      "role:editor",
+      "permit_mutate",
+      "space:desktop"
+    ],
+    [
+      "role:editor",
+      "forbid_mutate",
+      "space:records"
+    ]
+  ]
+}

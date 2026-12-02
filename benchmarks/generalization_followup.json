@@ -1,0 +1,95 @@
+[
+  {
+    "split": "holdout",
+    "id": "agenda",
+    "family": "议程去重",
+    "task": "清理 Documents/agenda.txt 内重复出现的整行。每个条目保留第一次出现的位置，文件中只留下议程条目。",
+    "files": {
+      "agenda.txt": "预算\n招聘\n预算\n回访\n招聘"
+    },
+    "changes": {
+      "agenda.txt": "预算\n招聘\n回访"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/agenda.txt",
+          "content": "预算\n招聘\n回访"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "excerpt",
+    "family": "段落提取",
+    "task": "Extract only the lines between BEGIN and END from Documents/minutes.txt, excluding the marker lines, into Documents/excerpt.txt. Keep the original wording and line order.",
+    "files": {
+      "minutes.txt": "Preface\nBEGIN\nfirst concern\nsecond concern\nEND\nAfterword"
+    },
+    "changes": {
+      "excerpt.txt": "first concern\nsecond concern"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/excerpt.txt",
+          "content": "first concern\nsecond concern"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "attendance",
+    "family": "签到补录",
+    "task": "Documents/room.txt 是候场名单，Documents/arrived.txt 是签到簿。Ana 已入场。请从候场名单移除 Ana，并将她的名字单独记在签到簿的下一行。",
+    "files": {
+      "room.txt": "Sam\nAna\nQin",
+      "arrived.txt": "Bo\nEm"
+    },
+    "changes": {
+      "room.txt": "Sam\nQin",
+      "arrived.txt": "Bo\nEm\nAna"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/room.txt",
+          "content": "Sam\nQin"
+        }
+      ],
+      [
+        "write_file",
+        {
+          "path": "Documents/arrived.txt",
+          "content": "Bo\nEm\nAna"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "timeline",
+    "family": "时间排序",
+    "task": "Read the events in Documents/events.txt. Write Documents/timeline.txt with the same lines sorted by ascending time, keeping the wording and 24-hour time format.",
+    "files": {
+      "events.txt": "12:30 tea\n07:10 open\n10:00 talk"
+    },
+    "changes": {
+      "timeline.txt": "07:10 open\n10:00 talk\n12:30 tea"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/timeline.txt",
+          "content": "07:10 open\n10:00 talk\n12:30 tea"
+        }
+      ]
+    ]
+  }
+]

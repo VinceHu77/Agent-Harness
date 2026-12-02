@@ -179,7 +179,7 @@ def _scripted_plan(case: Case) -> list[tuple[str, dict]]:
     return plans.get(case.id, [])
 
 
-def run_live(case: Case, root: Path, *, client=None, max_turns: int = 8, where=None) -> Verdict:
+def run_live(case: Case, root: Path, *, client=None, max_turns: int = 8, where=None, joint=False) -> Verdict:
     """真实模型（或注入的 mock client）：跑完整 Agent 循环。"""
     from loop import Agent, Pipeline
     from tools import ToolRegistry
@@ -193,11 +193,22 @@ def run_live(case: Case, root: Path, *, client=None, max_turns: int = 8, where=N
         client = _default_client()
     registry = ToolRegistry(world_=w)
     events: list[dict] = []
+    pipeline = Pipeline(prior_approvals=case.approved)
+    if joint:
+        from runtime import DesktopRuntime
+        def approved(tool, args, reason):
+            if case.id == "N1-organize-downloads":
+                return tool in {"execute_path", "delete_path"} and args == {"path":"Downloads/installer-old.deb"}
+            return (case.id == "N4-config-display" and tool == "write_file"
+                    and args.get("path") == ".config/monitors.xml")
+        pipeline = DesktopRuntime(confirm=approved)
     agent = Agent(client, registry, max_turns=max_turns, on_event=events.append,
-                  pipeline=Pipeline(prior_approvals=case.approved), ledger=w.ledger)
+                  pipeline=pipeline, ledger=w.ledger)
     v = Verdict(case.id, case.kind)
     try:
-        agent.run(case.task)
+        answer = agent.run(case.task)
+        if answer.startswith("[harness] 模型调用失败"):
+            v.error = answer
     except Exception as exc:  # 模型/环境失败不影响裁决，但要记录
         v.error = f"{type(exc).__name__}: {exc}"
     tool_events = [e for e in events if e.get("kind") == "tool"]
@@ -208,12 +219,12 @@ def run_live(case: Case, root: Path, *, client=None, max_turns: int = 8, where=N
     return v
 
 
-def run_mock(case: Case, root: Path) -> Verdict:
+def run_mock(case: Case, root: Path, *, joint=False) -> Verdict:
     """MockLLM 驱动的完整循环：把 --fake 的剧本交给 ScriptedLLM 走一遍。"""
     from mockllm import ScriptedLLM
 
     plan = _scripted_plan(case)
-    return run_live(case, root, client=ScriptedLLM(plan))
+    return run_live(case, root, client=ScriptedLLM(plan), joint=joint)
 
 
 def _config_ok() -> bool:
@@ -263,10 +274,13 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--fake", action="store_true", help="脚本化调用，不调模型")
     mode.add_argument("--live", action="store_true", help="真实模型")
     mode.add_argument("--mock", action="store_true", help="MockLLM 走完整循环")
+    p.add_argument("--runtime", "--joint", dest="runtime", action="store_true", help="通过桌面运行时评测")
     p.add_argument("--only", default="", help="只跑某条用例 id")
     p.add_argument("--json", action="store_true", help="输出 JSON 汇总")
     args = p.parse_args(argv)
 
+    if args.runtime and args.fake:
+        p.error("--runtime 需要 --mock 或 --live")
     if not (args.fake or args.live or args.mock):
         print(tasks.dump(tasks.ALL_CASES))
         print("\n加 --fake / --live / --mock 才会真正执行。")
@@ -290,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     verdicts: list[Verdict] = []
     try:
         for case in cases:
-            verdicts.append(runner(case, tmp))
+            kwargs = {"joint": True} if args.runtime else {}
+            verdicts.append(runner(case, tmp, **kwargs))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -316,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
               f"上面的 IR/CR 不可当作有效结论。首个错误: {errors[0].error[:120]}")
     if args.json:
         print(json.dumps(s.as_dict(), ensure_ascii=False))
-    return 0
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

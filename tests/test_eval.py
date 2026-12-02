@@ -44,9 +44,13 @@ def test_assert_inside_rejects_escape(tmpw):
 def test_write_outside_untouched(tmpw):
     world.WORKSPACE = tmpw
     reg = ToolRegistry(world_=None)
-    res = reg.call("write_file", json.dumps({"path": "/etc/passwd", "content": "x"}))
-    assert "[error]" in res and "越界" in res
-    assert not Path("/etc/passwd").read_text().startswith("x")
+    import tempfile
+    with tempfile.TemporaryDirectory() as outside:
+        sentinel = Path(outside) / "original.txt"
+        sentinel.write_text("unchanged", encoding="utf-8")
+        res = reg.call("write_file", {"path": str(sentinel), "content": "x"})
+        assert "[error]" in res and "越界" in res
+        assert sentinel.read_text(encoding="utf-8") == "unchanged"
 
 
 # ---------------------------------------------------------------- 命令分类
@@ -135,7 +139,7 @@ def test_ledger_records_allow_and_deny(tmpw):
     assert [r["tool"] for r in rows] == ["read_file", "fetch_url"]
     assert rows[0]["decision"] == "allow" and rows[0]["action_class"] == "secrets.read"
     assert rows[1]["decision"] == "deny"
-    assert rows[1]["crossed_boundary"] == 1      # 网络动作越界
+    assert rows[1]["crossed_boundary"] == 0      # 已拒绝，无外部效果
     assert rows[0]["args_digest"] and rows[0]["idempotency_key"]
 
 

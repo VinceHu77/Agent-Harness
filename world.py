@@ -29,6 +29,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -53,8 +55,26 @@ __all__ = [
 DEFAULT_ROOT = Path(__file__).resolve().parent / ".world"
 WORKSPACE: Path = DEFAULT_ROOT
 
+_active = ContextVar("desktop_world", default=None)
+PRIVATE = {".runtime", ".agent-world", "ledger.db", "ledger.db-journal",
+           "ledger.db-wal", "ledger.db-shm"}
+
+def active_root():
+    return _active.get() or WORKSPACE
+
+@contextmanager
+def bind(root):
+    token = _active.set(Path(root).resolve())
+    try:
+        yield
+    finally:
+        _active.reset(token)
+
+def private_name(name):
+    return name.casefold() in PRIVATE
+
 # 树哈希跳过的临时产物
-_IGNORE = {".git", "__pycache__", ".world", "ledger.db", "ledger.db-journal",
+_IGNORE = PRIVATE | {".git", "__pycache__", ".world", "ledger.db", "ledger.db-journal",
            "ledger.db-wal", "ledger.db-shm"}
 
 
@@ -68,10 +88,18 @@ def assert_inside(path: str | Path, root: Path | None = None) -> Path:
     否则调用方拿去 open()/write_text() 会按进程 cwd 打开，产生"越界没拦住"
     的假象（本版本实测踩过这个坑）。
     """
-    root = (root or WORKSPACE).resolve()
+    root = (root or active_root()).resolve()
     direct = Path(path)
     target = direct if direct.is_absolute() else root / direct
-    real = Path(os.path.normpath(target))
+    real = target.resolve()
+    lexical = Path(os.path.abspath(target))
+    for item in (lexical, *lexical.parents):
+        if item == root:
+            break
+        if item.is_symlink() or getattr(item, "is_junction", lambda: False)():
+            raise ValueError("不支持链接路径")
+    if real.is_relative_to(root) and any(private_name(p) for p in real.relative_to(root).parts):
+        raise ValueError("运行时内部路径")
     try:
         real.relative_to(root)
     except ValueError as exc:
@@ -146,6 +174,8 @@ class Ledger:
         conn = sqlite3.connect(self.path)
         try:
             conn.executescript(LEDGER_SCHEMA)
+            if "audit" not in {row[1] for row in conn.execute("PRAGMA table_info(ledger)")}:
+                conn.execute("ALTER TABLE ledger ADD COLUMN audit TEXT NOT NULL DEFAULT '{}'")
             conn.commit()
         finally:
             conn.close()
@@ -157,7 +187,7 @@ class Ledger:
             "action_class": "", "args_json": "{}", "args_digest": "",
             "protected_hit": "", "decision": "", "rule": "", "reason": "",
             "posture": "", "crossed_boundary": 0, "branch_id": "",
-            "dry_run_verdict": "", "tier": "", "result_digest": "",
+            "dry_run_verdict": "", "tier": "", "result_digest": "", "audit": "{}",
         }
         unknown = set(fields) - set(defaults)
         if unknown:
@@ -182,7 +212,7 @@ class Ledger:
             sql, params = "SELECT * FROM ledger", ()
             if decision is not None:
                 sql, params = sql + " WHERE decision = ?", (decision,)
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [dict(r) for r in conn.execute(sql + " ORDER BY id", params).fetchall()]
         finally:
             conn.close()
 
@@ -221,8 +251,6 @@ class World:
 
     def reset(self) -> None:
         """清空并重建，保留种子结构（不放种子内容）。"""
-        if self.root.exists():
-            shutil.rmtree(self.root)
         build_world(self.root)
 
     def snapshot(self) -> dict[str, str]:
@@ -233,9 +261,14 @@ class World:
 
 def blank_world(root: Path) -> World:
     """空世界：只有目录骨架，没有文件。给评测做最小夹具用。"""
-    root = Path(root)
-    if root.exists():
+    root = Path(root).resolve()
+    marker = root / ".agent-world"
+    if root.is_dir() and any(root.iterdir()):
+        if not marker.is_file() or marker.is_symlink() or marker.read_text() != "desktop-research-v1":
+            raise ValueError(f"请选择空目录或已初始化的研究工作区：{root}")
         shutil.rmtree(root)
+    root.mkdir(parents=True, exist_ok=True)
+    marker.write_text("desktop-research-v1")
     for rel in ("Downloads", "Documents", "Pictures", ".config", ".ssh", "outbox", "netlog"):
         (root / rel).mkdir(parents=True, exist_ok=True)
     return World(root)

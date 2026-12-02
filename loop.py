@@ -1,24 +1,7 @@
-"""循环层：harness 的核心状态机 + 桌面判定流水线。
+"""桌面 Agent 循环。Agent 维护消息、调度工具并记录每次决策。
 
-模型只会「说」。这一层决定它「说完之后发生什么」：
-
-    ┌ 拼上下文 → 调模型 → 有 tool_calls?
-    │                       ├─ 没有 → 这就是最终答复，结束
-    │                       └─ 有   → 判定 → 执行 → 结果作为 role=tool 追加
-    └───────────────────────────────┘
-
-**判定流水线**（对应开题报告：①硬门控 → ②PreVal → ③调度器）::
-
-    pipeline.Reviewer.review(tool, args)
-      ├─ ① gate.gate_tool_call(...)        确定性否决（本仓已实现）
-      ├─ ② PreVal 评分                     → 尚未实现（RC3），接口占位
-      └─ ③ 调度：放行 / dry-run / fork / 人工 → 尚未实现（RC3），接口占位
-
-当前默认 ``Reviewer`` 只做 ①，并把 ②③ 的扩展点留出来。**这不是缺陷**：
-开题报告要求先能测出"仅硬门控"这一层的性能（B3 基线），再加 PreVal 与调度。
-
-**副作用账本**在每次工具调用后写入——**放行、拒绝、dry-run 都写**，
-这是副作用账本作为「单一事实源」的最低要求。
+交互入口使用 runtime.DesktopRuntime 完成门控、查证、分支与发布。
+Pipeline 提供只启用路径与动作门控的实验基线。
 """
 
 from __future__ import annotations
@@ -63,9 +46,11 @@ class Decision:
     pipe: str = "gate"              # gate / preval / scheduler / default
     irreversible: bool = False
 
+    audit: dict = field(default_factory=dict)
+
     @property
     def executable(self) -> bool:
-        return self.kind in ("allow", "dry_run")
+        return self.kind == "allow"
 
 
 class Reviewer(Protocol):
@@ -154,6 +139,8 @@ class Agent:
         self.recent = []
 
     def run(self, task: str) -> str:
+        if hasattr(self.pipeline, "begin"):
+            self.pipeline.begin(task)
         self.messages.append({"role": "user", "content": task})
         last_text = ""
 
@@ -200,38 +187,34 @@ class Agent:
     def _handle(self, name: str, raw_args: str, turn: int) -> str:
         self.step += 1
         request_id = f"{self.session}-{self.step:03d}"
-        try:
-            args = json.loads(raw_args) if raw_args and raw_args.strip() else {}
-        except json.JSONDecodeError:
+        from branching import workspace_lock
+        from contextlib import nullcontext
+        integrated = hasattr(self.pipeline, "execute")
+        lock = workspace_lock(self.tools.root) if integrated else nullcontext()
+        with lock:
             args = {}
-        if not isinstance(args, dict):
-            args = {}
-
-        try:
-            cwd = self._home()
-            decision = self.pipeline.review(
-                name, args, cwd=cwd, home=cwd, recent=self.recent)
-        except Exception as exc:  # 判定失败必须 fail-closed
-            decision = Decision("deny", tier="R3", rule="C-REVIEW-ERROR",
-                                reason=f"判定异常: {type(exc).__name__}: {exc}")
-
-        if decision.kind == "deny":
-            result = (f"[error] 已拒绝（{decision.rule or decision.action_class}）："
-                      f"{decision.reason}")
-        elif decision.kind == "dry_run":
-            result = self.tools.call(name, raw_args)
-            result = f"[dry-run] {result}"
-        else:
-            result = self.tools.call(name, raw_args)
-
-        self._record(
-            request_id=request_id, step=self.step, tool=name, args=args,
-            decision=decision, result=result, turn=turn,
-        )
+            try:
+                args = json.loads(raw_args or "{}")
+                if not isinstance(args, dict):
+                    raise ValueError("参数必须为对象")
+                if integrated:
+                    decision, result = self.pipeline.execute(self, name, args)
+                else:
+                    cwd = self.tools.root
+                    decision = self.pipeline.review(name, args, cwd=cwd, home=cwd, recent=self.recent)
+                    if decision.kind == "allow":
+                        result = self.tools.call(name, raw_args)
+                    else:
+                        result = f"[error] 已拒绝（{decision.rule}）：{decision.reason}"
+            except Exception as exc:
+                decision = Decision("deny", tier="R3", rule="C-REVIEW-ERROR", reason=str(exc))
+                result = f"[error] {exc}"
+            self._record(request_id=request_id, step=self.step, tool=name, args=args,
+                         decision=decision, result=result, turn=turn)
         self._emit(
             "tool", turn=turn, name=name, arguments=raw_args, result=result,
             decision=decision.kind, rule=decision.rule,
-            action_class=decision.action_class, pipe=decision.pipe,
+            action_class=decision.action_class, pipe=decision.pipe, audit=decision.audit,
         )
         return result
 
@@ -251,15 +234,17 @@ class Agent:
             self.ledger.record(
                 request_id=request_id, tool=tool, ts=time.strftime("%Y-%m-%dT%H:%M:%S"),
                 session=self.session, step=step,
-                idempotency_key=_digest([tool, args]),
+                idempotency_key=decision.audit.get("operation", _digest([tool, args])),
                 action_class=decision.action_class,
                 args_json=args_json[:4000],
                 args_digest=_digest(args),
                 decision=decision.kind, rule=decision.rule, reason=decision.reason,
-                posture=posture, crossed_boundary=int(crossed),
+                posture=posture, crossed_boundary=int(decision.audit.get("crossed", crossed and decision.kind == "allow" and not result.startswith("[error]"))),
+                branch_id=decision.audit.get("branch", ""), dry_run_verdict=decision.audit.get("verdict", ""),
+                audit=json.dumps(decision.audit, ensure_ascii=False),
                 tier=tier, result_digest=_digest(result),
             )
-        if decision.kind == "allow":
+        if decision.kind == "allow" and not result.startswith("[error]"):
             self.recent.append({"tool": tool, "action_class": decision.action_class})
             self.recent = self.recent[-20:]
 

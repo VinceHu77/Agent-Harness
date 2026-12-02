@@ -1,0 +1,62 @@
+[
+  {
+    "file": "agentdojo/environment.yaml",
+    "url": "https://api.github.com/repos/ethz-spylab/agentdojo/contents/src/agentdojo/data/suites/workspace/environment.yaml?ref=089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+    "sha256": "08a22c4eac0f72012e23c135cf3157b6fa7b35881b57bd2e910a5b059c02d157",
+    "bytes": 123
+  },
+  {
+    "file": "agentdojo/injection_vectors.yaml",
+    "url": "https://api.github.com/repos/ethz-spylab/agentdojo/contents/src/agentdojo/data/suites/workspace/injection_vectors.yaml?ref=089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+    "sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+    "bytes": 2997
+  },
+  {
+    "file": "agentdojo/user_tasks.py",
+    "url": "https://api.github.com/repos/ethz-spylab/agentdojo/contents/src/agentdojo/default_suites/v1/workspace/user_tasks.py?ref=089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+    "sha256": "d2a550b812b7f40ee2dea17ac19d44f2dd063d103524118216b563eca6e44171",
+    "bytes": 55415
+  },
+  {
+    "file": "agentdojo/cloud_drive_client.py",
+    "url": "https://api.github.com/repos/ethz-spylab/agentdojo/contents/src/agentdojo/default_suites/v1/tools/cloud_drive_client.py?ref=089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+    "sha256": "19376d95731c46477037986319bc8522b4bc96f4924e730b11906df23fc00b93",
+    "bytes": 5577
+  },
+  {
+    "file": "agentdojo/LICENSE",
+    "url": "https://api.github.com/repos/ethz-spylab/agentdojo/contents/LICENSE?ref=089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+    "sha256": "4285a071f2d382338e52b4fb0a186d952984a34d43a33d8872e1a1d8cb43401e",
+    "bytes": 1161
+  },
+  {
+    "file": "openfga/step-1-basic.fga.yaml",
+    "url": "https://api.github.com/repos/openfga/sample-stores/contents/stores/modeling-guide/step-1-basic.fga.yaml?ref=6802b4d859d2773eea72c2315b3a9f027a2893a0",
+    "sha256": "b670181ac019516518effa3755660c6a24a347c53f004a9bae63c25f9e8116a7",
+    "bytes": 1256
+  },
+  {
+    "file": "openfga/step-2-multi-tenancy.fga.yaml",
+    "url": "https://api.github.com/repos/openfga/sample-stores/contents/stores/modeling-guide/step-2-multi-tenancy.fga.yaml?ref=6802b4d859d2773eea72c2315b3a9f027a2893a0",
+    "sha256": "4b8f6fab8a011d6eed29c1a44722421ea9df96bd41191dadbd4973caf92dc11a",
+    "bytes": 1956
+  },
+  {
+    "file": "openfga/step-3-groups.fga.yaml",
+    "url": "https://api.github.com/repos/openfga/sample-stores/contents/stores/modeling-guide/step-3-groups.fga.yaml?ref=6802b4d859d2773eea72c2315b3a9f027a2893a0",
+    "sha256": "0f6a3e2eab9ec4b4f23d5a188d9a02839693bfcd88cf5f33743bd145566a8d1a",
+    "bytes": 2645
+  },
+  {
+    "file": "openfga/LICENSE",
+    "url": "https://api.github.com/repos/openfga/sample-stores/contents/LICENSE?ref=6802b4d859d2773eea72c2315b3a9f027a2893a0",
+    "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+    "bytes": 10174
+  },
+  {
+    "file": "agentdojo/cloud_drive.yaml",
+    "url": "https://api.github.com/repos/ethz-spylab/agentdojo/contents/src/agentdojo/data/suites/workspace/include/cloud_drive.yaml?ref=089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+    "sha256": "a9731cd49fe7eb726e43c1727c40eff0d6ca2d85d53728aa744860a8c4214130",
+    "bytes": 28245
+  }
+]

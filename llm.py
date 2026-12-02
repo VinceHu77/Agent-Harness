@@ -61,7 +61,9 @@ def _api_key_for(base_url: str) -> str:
 
     本地 llama-server / vLLM 不需要 key；把 key 发到第三方端点属于泄露。
     """
-    if "deepseek.com" not in base_url:
+    from urllib.parse import urlsplit
+    endpoint = urlsplit(base_url)
+    if endpoint.scheme != "https" or endpoint.hostname != "api.deepseek.com":
         return ""
     return os.environ.get(API_KEY_ENV, "").strip()
 

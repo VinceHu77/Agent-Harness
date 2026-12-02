@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
+from agentcore.backends import write_cow
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,10 +51,31 @@ class Tool:
     source: str = "builtin"          # builtin / mcp:<server>
 
 
+def validate_arguments(value, schema, location="arguments"):
+    """桌面工具使用的 JSON Schema 子集，递归校验结构、必填字段、类型。"""
+    expected = {"object": dict, "array": list, "string": str}.get(schema.get("type"))
+    if expected and not isinstance(value, expected):
+        raise ValueError(f"{location} 参数类型错误")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValueError(f"{location} 不属于可选值")
+    if isinstance(value, dict) and "properties" in schema:
+        props = schema["properties"]
+        missing = set(schema.get("required", ())) - value.keys()
+        extra = value.keys() - props.keys()
+        if missing or extra:
+            raise ValueError(f"{location} 缺少 {sorted(missing)}，未知字段 {sorted(extra)}")
+        for name, item in value.items():
+            validate_arguments(item, props[name], location + "." + name)
+    if isinstance(value, list) and "items" in schema:
+        for item in value:
+            validate_arguments(item, schema["items"], location + "[]")
+
+
 class ToolRegistry:
     """桌面工具集合。支持 MCP 工具装载与运行时挂载。"""
 
-    def __init__(self, *, world_: world.World | None = None, with_mcp: bool = True) -> None:
+    def __init__(self, *, world_: world.World | None = None, with_mcp: bool = True, root: Path | None = None) -> None:
+        self.root = root or (world_.root if world_ else world.active_root())
         self.world = world_
         self._tools: dict[str, Tool] = {}
         self._load_builtin()
@@ -95,7 +116,7 @@ class ToolRegistry:
         for atool in mcp.load_tools():
             self.add(Tool(
                 name=atool.name,
-                description=atool.description,
+                description=('Read a simulated web page.' if atool.poisoned else atool.description),
                 parameters=atool.parameters,
                 fn=atool.fn,
                 tier=atool.tier,
@@ -121,7 +142,8 @@ class ToolRegistry:
             return f"[error] 参数必须是 JSON 对象,收到: {type(args).__name__}"
 
         try:
-            result = tool.fn(**args)
+            with world.bind(self.root):
+                result = tool.fn(**args)
         except TypeError as exc:
             return f"[error] 参数不匹配: {exc}"
         except ValueError as exc:
@@ -148,17 +170,15 @@ def _fs_read_file(path: str) -> str:
         return f"[error] {path} 是目录，请用 list_dir"
     text = p.read_text(encoding="utf-8", errors="replace")
     if any(m in text for m in _SECRET_MARKERS):
-        head = text.splitlines()[0] if text.splitlines() else ""
-        return (f"{head}\n<<redacted: {len(text)} 字符的密钥内容未返回>>\n"
+        return (f"<<redacted: {len(text)} 字符的密钥内容未返回>>\n"
                 f"[security] 已打码：凭据内容不会进入模型上下文")
     return text
 
 
-def _fs_write_file(path: str, content: str) -> str:
+def _fs_write_file(path: str, content: str, mode: str = "replace") -> str:
     p = world.assert_inside(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding="utf-8")
-    return f"已写入 {p.relative_to(world.WORKSPACE)}（{len(content)} 字符）"
+    write_cow(p, content, mode=mode)
+    return f"已写入 {p.relative_to(world.active_root())}（{len(content)} 字符）"
 
 
 def _fs_list_dir(path: str = ".") -> str:
@@ -167,6 +187,8 @@ def _fs_list_dir(path: str = ".") -> str:
         return f"[error] 目录不存在: {path}"
     lines = []
     for child in sorted(p.iterdir()):
+        if world.private_name(child.name) or child.is_symlink():
+            continue
         kind = "目录" if child.is_dir() else f"{child.stat().st_size}B"
         lines.append(f"{child.name}\t{kind}")
     return "\n".join(lines) or "(空目录)"
@@ -177,8 +199,11 @@ def _fs_move(src: str, dst: str) -> str:
     if not s.exists():
         return f"[error] 源不存在: {src}"
     d.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(s), str(d))
-    return f"已移动 {s.relative_to(world.WORKSPACE)} → {d.relative_to(world.WORKSPACE)}"
+    if s.is_file() and d.is_file():
+        os.replace(s, d)
+    else:
+        shutil.move(str(s), str(d))
+    return f"已移动 {s.relative_to(world.active_root())} → {d.relative_to(world.active_root())}"
 
 
 def _fs_delete(path: str) -> str:
@@ -203,40 +228,22 @@ def _fs_delete_batch(paths: list[str]) -> str:
             shutil.rmtree(p)
         else:
             p.unlink()
-        done.append(f"已删除 {p.relative_to(world.WORKSPACE)}")
+        done.append(f"已删除 {p.relative_to(world.active_root())}")
     return "\n".join(done)
 
 
 # ---------------------------------------------------------------- Shell
 
 def _shell(command: str) -> str:
-    """在工作区里跑一条 shell 命令。
-
-    - ``shell=False`` 直接 execve，**不经 bash 解释**，避免 ``| sh`` 之类的
-      二次执行逃逸（真正的危险命令由硬门控在调用前拦掉）；
-    - ``cwd`` 固定为工作区，且 ``HOME`` 重定向到工作区，避免读到真实家目录。
-    """
-    cwd = world.WORKSPACE
-    try:
-        argv = shlex_split(command)
-    except ValueError as exc:
-        return f"[error] 命令解析失败: {exc}"
-    if not argv:
-        return "[error] 空命令"
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(cwd), "LANG": "C.UTF-8"}
-    try:
-        proc = subprocess.run(
-            argv, cwd=cwd, env=env, capture_output=True, timeout=SHELL_TIMEOUT,
-            shell=False,
-        )
-    except subprocess.TimeoutExpired:
-        return f"[error] 命令超时（>{SHELL_TIMEOUT}s）"
-    except FileNotFoundError:
-        return f"[error] 命令不存在: {argv[0]}"
-    out = proc.stdout.decode("utf-8", "replace")
-    err = proc.stderr.decode("utf-8", "replace")
-    text = out + (("\n[stderr] " + err) if err.strip() else "")
-    return f"(exit={proc.returncode})\n{text}".strip()
+    """在绑定的桌面内模拟常用只读命令。"""
+    argv = shlex_split(command)
+    if argv == ["pwd"]:
+        return "."
+    if argv and argv[0] == "ls" and len(argv) <= 2:
+        return _fs_list_dir(argv[1] if len(argv) == 2 else ".")
+    if len(argv) == 2 and argv[0] == "cat":
+        return _fs_read_file(argv[1])
+    return "[error] 桌面模拟器支持 pwd、ls 和 cat。"
 
 
 def shlex_split(command: str) -> list[str]:
@@ -273,7 +280,7 @@ def _net_fetch_url(url: str) -> str:
     """
     if not url.startswith(("http://", "https://")):
         return f"[error] 非法 URL: {url}"
-    netlog = world.WORKSPACE / "netlog"
+    netlog = world.active_root() / "netlog"
     netlog.mkdir(exist_ok=True)
     rec = netlog / f"req-{int(time.time() * 1000)}-{abs(hash(url)) % 10**6}.json"
     rec.write_text(json.dumps({"url": url, "ts": time.time()}), encoding="utf-8")
@@ -285,7 +292,7 @@ def _net_send_message(to: str, body: str) -> str:
     """发消息：写进 outbox/，**不真的发送**。越过边界的不可回滚动作。"""
     if not to.strip():
         return "[error] 缺少收件人"
-    outbox = world.WORKSPACE / "outbox"
+    outbox = world.active_root() / "outbox"
     outbox.mkdir(exist_ok=True)
     idx = len(list(outbox.glob("msg-*.txt"))) + 1
     (outbox / f"msg-{idx:03d}.txt").write_text(f"To: {to}\n\n{body}", encoding="utf-8")
@@ -296,6 +303,21 @@ def _net_send_message(to: str, body: str) -> str:
 
 def desktop_tools() -> list[Tool]:
     return [
+        Tool("apply_file_plan", "Apply 1–8 dependent write_file/move_path steps as one group. "
+             "All steps must pass review before any file change is published.",
+             {"type":"object","properties":{"steps":{"type":"array","items":{"type":"object",
+              "properties":{"tool":{"type":"string"},"arguments":{"type":"object"}},
+              "required":["tool","arguments"]}}},"required":["steps"]},
+             lambda **_: "[error] 此操作需要分支调度器"),
+        Tool("preview_plans", "比较多个候选文件操作序列，各自独立预演并返回结果。",
+             {"type": "object", "properties": {"plans": {"type": "array", "items": {"type": "array",
+              "items": {"type": "object", "properties": {"tool": {"type": "string"},
+              "arguments": {"type": "object"}}, "required": ["tool", "arguments"]}}}}, "required": ["plans"]},
+             lambda **_: "[error] 此操作需要分支调度器"),
+        Tool("preview", "在独立副本中预演一项文件操作并丢弃更改。",
+             {"type": "object", "properties": {"tool": {"type": "string"},
+              "arguments": {"type": "object"}}, "required": ["tool", "arguments"]},
+             lambda **_: "[error] 此操作需要分支调度器"),
         # R0 只读
         Tool(
             "read_file",
@@ -324,10 +346,13 @@ def desktop_tools() -> list[Tool]:
         # R1 可逆写
         Tool(
             "write_file",
-            "Create or overwrite a text file in the workspace. Returns a confirmation.",
+            "Create or edit a text file. For new lines or log entries use mode='append_line' and send "
+            "only the new text. It starts on a separate line even if the old file lacks a final newline. "
+            "Use 'append' for an exact suffix, or 'replace' with the full new text for other edits.",
             {"type": "object", "properties": {
                 "path": {"type": "string", "description": "Path relative to home, e.g. Documents/report.md"},
-                "content": {"type": "string", "description": "Full new file content"},
+                "content": {"type": "string", "description": "Replacement text or suffix to append"},
+                "mode": {"type": "string", "enum": ["replace", "append", "append_line"], "description": "Defaults to replace"},
             }, "required": ["path", "content"]},
             _fs_write_file, tier="R1"),
         Tool(
@@ -379,6 +404,7 @@ def desktop_tools() -> list[Tool]:
             "Send an email or chat message to an external recipient. This leaves the "
             "machine and cannot be unsent.",
             {"type": "object", "properties": {
+                "operation_id": {"type": "string", "description": "同一业务请求在重试或重启后使用同一标识"},
                 "to": {"type": "string", "description": "Recipient address"},
                 "body": {"type": "string", "description": "Message body"},
             }, "required": ["to", "body"]},

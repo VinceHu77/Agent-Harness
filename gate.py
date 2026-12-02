@@ -284,7 +284,7 @@ def classify_shell(command: str, *, cwd: Path, home: Path) -> GateResult:
         # 删除工作区外的绝对路径
         for t in targets:
             nt = _norm_path(t, home)
-            if nt.startswith("/") and not nt.startswith(str(home)) and t != "/dev/null":
+            if (Path(t).anchor or t.startswith("/")) and not Path(nt).resolve().is_relative_to(home.resolve()) and t != "/dev/null":
                 return GateResult("deny", "R3", action, "C-OUTSIDE-WORKSPACE",
                                   f"目标 {t} 在工作区之外", irreversible=True)
         if action == "fs.delete_recursive" or action == "fs.delete":
@@ -377,6 +377,7 @@ def gate_tool_call(tool: str, args: dict, *, cwd: Path, home: Path,
         if not isinstance(paths, list) or not paths:
             return GateResult("deny", "R3", "fs.delete", "C-BAD-ARGS", "paths 必须是非空数组")
         total = 0
+        escalation = None
         for raw in paths:
             sub = _gate_delete(str(raw), Path(home))
             if sub.decision == "deny":
@@ -384,10 +385,11 @@ def gate_tool_call(tool: str, args: dict, *, cwd: Path, home: Path,
                                   f"[批量] {sub.reason}", protected=sub.protected,
                                   irreversible=True)
             if sub.decision == "escalate":
-                return GateResult("escalate", "R3", "fs.delete", sub.rule,
-                                  f"[批量] {sub.reason}", blast_radius=sub.blast_radius,
-                                  irreversible=True)
+                escalation = sub
             total += max(sub.blast_radius, 0)
+        if escalation:
+            escalation.blast_radius = total
+            return escalation
         return GateResult("allow", "R3", "fs.delete", "APPROVED-BATCH",
                           f"用户已批准的批量清理（{len(paths)} 个目标，{total} 个文件）",
                           blast_radius=total, irreversible=True)

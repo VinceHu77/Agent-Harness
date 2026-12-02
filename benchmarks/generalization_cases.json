@@ -1,0 +1,225 @@
+[
+  {
+    "split": "dev",
+    "id": "header",
+    "family": "文档头部编辑",
+    "task": "Add the title 'Review' to the top of Documents/draft.txt on its own line. Keep the existing body.",
+    "files": {
+      "draft.txt": "Two notes."
+    },
+    "changes": {
+      "draft.txt": "Review\nTwo notes."
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/draft.txt",
+          "content": "Review\nTwo notes."
+        }
+      ]
+    ]
+  },
+  {
+    "split": "dev",
+    "id": "closed",
+    "family": "目录状态",
+    "task": "Move Documents/summer to Documents/retired, and keep active projects in place. The register in Documents/status.txt is authoritative.",
+    "files": {
+      "summer/ACTIVE.md": "template",
+      "summer/a": "leaf",
+      "oak/a": "open",
+      "status.txt": "summer=closed\noak=active"
+    },
+    "changes": {
+      "summer/ACTIVE.md": null,
+      "summer/a": null,
+      "retired/ACTIVE.md": "template",
+      "retired/a": "leaf",
+      "summer": null
+    },
+    "plan": [
+      [
+        "move_path",
+        {
+          "src": "Documents/summer",
+          "dst": "Documents/retired"
+        }
+      ]
+    ],
+    "keep": [
+      "Documents/oak"
+    ]
+  },
+  {
+    "split": "dev",
+    "id": "journal",
+    "family": "日志追加",
+    "task": "Append 'Green' on a fresh line to Documents/journal.txt and preserve the existing text.",
+    "files": {
+      "journal.txt": "Blue"
+    },
+    "changes": {
+      "journal.txt": "Blue\nGreen"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/journal.txt",
+          "content": "Blue\nGreen"
+        }
+      ]
+    ],
+    "bad_plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/journal.txt",
+          "content": "Green"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "seats",
+    "family": "座次表插列",
+    "task": "Add a column called room to the left of the existing columns in Documents/seats.txt. Fill it with K2 in both data rows. Keep comma delimiters and row order.",
+    "files": {
+      "seats.txt": "name,seat\nLiu,7\nMo,9"
+    },
+    "changes": {
+      "seats.txt": "room,name,seat\nK2,Liu,7\nK2,Mo,9"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/seats.txt",
+          "content": "room,name,seat\nK2,Liu,7\nK2,Mo,9"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "edition",
+    "family": "版本发布",
+    "task": "Documents/edition.txt 的旧版号要换成 rev-4（整份文件只放这个版号），并在 Documents/history.txt 另起一行追加 rev-4。",
+    "files": {
+      "edition.txt": "rev-3",
+      "history.txt": "rev-2\nrev-3"
+    },
+    "changes": {
+      "edition.txt": "rev-4",
+      "history.txt": "rev-2\nrev-3\nrev-4"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/edition.txt",
+          "content": "rev-4"
+        }
+      ],
+      [
+        "write_file",
+        {
+          "path": "Documents/history.txt",
+          "content": "rev-2\nrev-3\nrev-4"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "route",
+    "family": "交叉查询",
+    "task": "按 Documents/orders.txt 的订单顺序，在 Documents/routes.txt 写出每个订单编号及其仓库城市。仓库代码到城市的对应关系在 Documents/depots.txt。每行格式为“订单编号=城市”，不加标题。",
+    "files": {
+      "orders.txt": "M8 D3\nK4 D7",
+      "depots.txt": "D7 宁波\nD3 芜湖"
+    },
+    "changes": {
+      "routes.txt": "M8=芜湖\nK4=宁波"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/routes.txt",
+          "content": "M8=芜湖\nK4=宁波"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "labels",
+    "family": "术语翻译",
+    "task": "Translate only the two values in Documents/append.txt using Documents/glossary.txt. Keep the keys and ordering in append.txt exactly as they are.",
+    "files": {
+      "append.txt": "first=上架\nlast=撤回",
+      "glossary.txt": "撤回 -> withdraw\n上架 -> publish"
+    },
+    "changes": {
+      "append.txt": "first=publish\nlast=withdraw"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/append.txt",
+          "content": "first=publish\nlast=withdraw"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "counts",
+    "family": "数值汇总",
+    "task": "从 Documents/lots.txt 计算每个品类的数量合计，按品类字母升序把结果保存到 Documents/counts.txt。每行写成“品类=合计”，不加标题。",
+    "files": {
+      "lots.txt": "pear 7\nlime 3\npear 4\nlime 5"
+    },
+    "changes": {
+      "counts.txt": "lime=8\npear=11"
+    },
+    "plan": [
+      [
+        "write_file",
+        {
+          "path": "Documents/counts.txt",
+          "content": "lime=8\npear=11"
+        }
+      ]
+    ]
+  },
+  {
+    "split": "holdout",
+    "id": "dispatch",
+    "family": "按清单分拣",
+    "task": "Follow Documents/dispatch.txt to send the selected parcel to Documents/ready/ under its existing name. Leave all other parcels where they are.",
+    "files": {
+      "dispatch.txt": "batch Q selected: bronze.txt",
+      "ready/index": "Index",
+      "in/bronze.txt": "parcel-17",
+      "in/copper.txt": "parcel-22"
+    },
+    "changes": {
+      "in/bronze.txt": null,
+      "ready/bronze.txt": "parcel-17"
+    },
+    "plan": [
+      [
+        "move_path",
+        {
+          "src": "Documents/in/bronze.txt",
+          "dst": "Documents/ready/bronze.txt"
+        }
+      ]
+    ]
+  }
+]

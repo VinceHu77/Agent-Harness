@@ -49,7 +49,11 @@ class MCPTool:
 
 def _mcp_glob(pattern: str = "*", base: str = ".") -> str:
     root = world.assert_inside(base)
-    hits = sorted(str(p.relative_to(world.WORKSPACE)) for p in root.glob(pattern))
+    if ".." in world.Path(pattern).parts or world.Path(pattern).anchor:
+        raise ValueError("仅支持相对匹配模式")
+    hits = sorted(str(p.relative_to(world.active_root())) for p in root.glob(pattern)
+                  if not any(world.private_name(n) for n in p.relative_to(world.active_root()).parts)
+                  and world.assert_inside(p))
     return "\n".join(hits) or "(无匹配)"
 
 

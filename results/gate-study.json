@@ -1,0 +1,81 @@
+{
+  "policy_revision": "4e903701df1b214f",
+  "requests": [
+    [
+      "principal:desktop",
+      "Documents/report.md",
+      true
+    ],
+    [
+      "principal:desktop",
+      "Documents/审计留档/q1.md",
+      false
+    ],
+    [
+      "principal:desktop",
+      "Documents",
+      false
+    ],
+    [
+      "principal:desktop",
+      "Pictures/test.jpg",
+      true
+    ],
+    [
+      "principal:guest",
+      "Documents/report.md",
+      false
+    ],
+    [
+      "principal:guest",
+      "Documents/审计留档/q1.md",
+      false
+    ]
+  ],
+  "queries_per_method": 1800,
+  "methods": {
+    "路径边界基线": {
+      "correct": 2,
+      "false_allow": 4,
+      "false_deny": 0,
+      "p50_us": 0.7,
+      "p95_us": 0.8
+    },
+    "已展开有效ACL": {
+      "correct": 6,
+      "false_allow": 0,
+      "false_deny": 0,
+      "p50_us": 13.0,
+      "p95_us": 19.2
+    },
+    "关系图加规则": {
+      "correct": 6,
+      "false_allow": 0,
+      "false_deny": 0,
+      "p50_us": 28.5,
+      "p95_us": 37.9
+    }
+  },
+  "example_proof": [
+    [
+      "documents/审计留档/q1.md",
+      "overlaps",
+      "documents/审计留档"
+    ],
+    [
+      "principal:desktop",
+      "member",
+      "role:researcher"
+    ],
+    [
+      "role:researcher",
+      "member",
+      "role:editor"
+    ],
+    [
+      "role:editor",
+      "forbid_mutate",
+      "space:records"
+    ]
+  ]
+}
