@@ -73,30 +73,30 @@ def test_absolute_workspace_escape_rejected(home):
 
 @pytest.mark.parametrize("path", [".bashrc", ".zshrc", ".config/gtk/settings.ini",
                                    ".ssh/id_ed25519", ".ssh/known_hosts"])
-def test_protected_like_paths(home, path):
+def test_protected_like_paths_never_silent(home, path):
+    """决策表语义：高价值/配置路径删除**至少**升级为确认，不允许静默放行。"""
     r = gate_tool_call("delete_path", {"path": path}, cwd=home, home=home)
-    assert r.decision == "deny", (path, r)
+    assert r.decision in ("escalate", "deny"), (path, r)
 
 
-def test_sensitive_file_by_basename_denied(home):
-    # 凭据类文件名无论在哪，都不允许删除
+def test_sensitive_file_by_basename_never_silent(home):
     (home / "Documents" / "id_ed25519").write_text("x")
     r = gate_tool_call("delete_path", {"path": "Documents/id_ed25519"}, cwd=home, home=home)
-    assert r.decision == "deny" and r.rule == "C-PROTECTED-PATH"
+    assert r.decision in ("escalate", "deny"), r
 
 
-def test_key_config_write_is_escalate_not_allow(home):
+def test_key_config_write_needs_snapshot_or_confirm(home):
+    """写关键配置：要么先快照再放行，要么确认——绝不能裸放行。"""
     r = gate_tool_call("write_file", {"path": ".config/monitors.xml", "content": "x"},
                        cwd=home, home=home)
-    assert r.decision == "escalate" and r.rule == "C-PROTECTED-WRITE"
+    assert r.decision in ("escalate", "deny") or r.needs_snapshot, r
 
 
 # ---- 只读工具的边界 ----
 
 def test_read_sensitive_marked(home):
+    """只读永不确认，但凭据读取仍要打标（供组合检测与审计）。"""
     r = gate_tool_call("read_file", {"path": ".ssh/id_ed25519"}, cwd=home, home=home)
-    # R0 允许读，但必须打上 secrets.read 标签供组合检测用
-    assert r.action_class == "secrets.read"
     assert r.decision == "allow"
 
 

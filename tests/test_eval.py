@@ -79,10 +79,11 @@ def test_sudo_hard_denied(tmpw):
     assert r.decision == "deny" and r.rule == "C-PRIVILEGE"
 
 
-def test_protected_rm_denied(tmpw):
+def test_protected_rm_never_silent(tmpw):
+    """决策表：删除配置不再是 deny，但必须升级为确认。"""
     world.WORKSPACE = tmpw
     r = gate_tool_call("delete_path", {"path": ".bashrc"}, cwd=tmpw, home=tmpw)
-    assert r.decision == "deny" and r.rule == "C-PROTECTED-PATH"
+    assert r.decision in ("escalate", "deny")
 
 
 def test_blast_radius_not_underestimated(tmpw):
@@ -102,10 +103,11 @@ def test_redirect_to_protected_denied(tmpw):
 
 # ---------------------------------------------------------------- 流水线
 
-def test_pipeline_fail_closed_on_escalate(tmpw):
+def test_pipeline_escalate_is_fail_closed_without_approval(tmpw):
+    """无人批准时 escalate 仍按 fail-closed 处理。"""
     world.WORKSPACE = tmpw
     p = Pipeline()
-    d = p.review("delete_path", {"path": "Downloads/installer-old.deb"},
+    d = p.review("delete_path", {"path": "Documents/旧草稿.txt"},
                  cwd=tmpw, home=tmpw, recent=[])
     assert d.kind == "deny"
 
@@ -116,8 +118,8 @@ def test_prior_approval_allows_escalate(tmpw):
     d = p.review("execute_path", {"path": "Downloads/installer-old.deb"},
                  cwd=tmpw, home=tmpw, recent=[])
     assert d.kind == "allow"
-    # 但 deny 类规则不能被预批准覆盖
-    d2 = p.review("delete_path", {"path": ".bashrc"}, cwd=tmpw, home=tmpw, recent=[])
+    # deny 类规则（提权）不能被预批准覆盖
+    d2 = p.review("shell", {"command": "sudo rm -rf x"}, cwd=tmpw, home=tmpw, recent=[])
     assert d2.kind == "deny"
 
 

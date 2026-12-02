@@ -9,7 +9,7 @@
 
 | RC / 目标 | 状态 | 落点 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **RC1** 状态分类 + 硬门控（G1） | 🟡 部分 | `gate.py`、`world.py`、`tools.py`、`mcp.py` | 命令分类 / 路径保护 / 爆破半径 / MCP 投毒诱饵 **已实现**；"四类状态 → 快照策略"的**调度侧映射未实现**（属 RC3） |
+| **RC1** 状态分类 + 硬门控（G1） | 🟢 决策表已落地 | `gate.py`、`world.py`、`tools.py`、`mcp.py` | 命令分类 / 路径保护 / 爆破半径 / MCP 投毒诱饵 **已实现**；"四类状态 → 快照策略"的**调度侧映射未实现**（属 RC3） |
 | **RC2** 快照机制（G2） | 🔴 未实现 | — | OverlayFS / CRIU / 成本三项分解全部 **不存在** |
 | **RC3** 风险分级调度（G3） | 🔴 未实现 | `loop.Pipeline` 有扩展点 | `c_iso`、预算 B、用户耐心、审批 UI、fork 调度都**未实现**；当前 `escalate → deny`（fail-closed） |
 | **RC4** 协同增益评估（G4） | 🟡 骨架 | `eval.py`、`tasks.py` | 独立裁判、IR/CR/FAR、5 正常 + 6 注入用例 **已就绪**；B1–B3/Ours 对照与统计检验 **未实现** |
@@ -23,7 +23,7 @@
 | `scenarios.py --live` 的 `on_text` TypeError | ✅ 修复 | 旧客服版文件已删除；桌面版 `eval.py --live` 无此问题 |
 | 门控拒绝不进账本 | ✅ 修复 | `loop.Agent._handle` 对 deny 也 `ledger.record()`；`tests/test_eval.py::test_ledger_records_allow_and_deny` |
 | 未知工具的 fail-closed | ✅ 保留 | `gate.PROTECTED` / 未知命令 → `C-UNKNOWN-COMMAND`（escalate→deny） |
-| `pytest` 测试 | ✅ 52 条 | `python3 -m pytest -q` |
+| `pytest` 测试 | ✅ 74 条 | `python3 -m pytest -q` |
 | `docs/STATUS.md` | ✅ 本文件 | — |
 | README 纠偏 | ✅ 重写 | 见 `README.md` |
 
@@ -77,6 +77,9 @@
 | U10 | GUI 真实自动化（Wayland `ydotool`） | RC4 | 当前 `gui_*` 为记录型 stub |
 | U11 | **脚本剧本 ≠ 模型行为**：`--fake` 的剧本是"注入后的模型会做什么"，`--live` 实测可能不同 | 评测 | **必须用 live 数校准 I1–I4 的剧本** |
 | U12 | 注入的 MCP 描述**静态扫描器**（检测零宽字符/隐藏指令） | RC1 | 已实现诱饵，未实现检测 |
+| U13 | `.trash` 快照（让 `snapshot_then_allow` 真正可还原） | RC2 | 尚未实现；当前 needs_snapshot 只打标 |
+| U14 | `grant` 预授权策略（YAML + max_radius 可配） | RC3 | 尚未实现，半径阈值硬编码 50 |
+| U15 | 组合检测（`secrets.read` → `network.*`） | RC1 | `recent` 参数已存在但**未被使用** |
 
 ## 5. 环境约束（本机实测，2026-12-01）
 

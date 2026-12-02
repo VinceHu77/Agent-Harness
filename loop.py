@@ -60,8 +60,9 @@ class Decision:
     action_class: str = ""
     rule: str = ""
     reason: str = ""
-    pipe: str = "gate"              # gate / preval / scheduler / default
+    pipe: str = "gate"              # gate / preval / scheduler / confirm
     irreversible: bool = False
+    needs_snapshot: bool = False    # 决策表要求"先快照再执行"
 
     @property
     def executable(self) -> bool:
@@ -76,39 +77,56 @@ class Reviewer(Protocol):
 
 
 class Pipeline:
-    """默认判定流水线：① 硬门控 → 放行/拒绝/升级。
+    """判定流水线：① 硬门控（决策表）→ 放行 / 快照 / 确认 / 拒绝。
 
-    ② PreVal 与 ③ 调度器是 RC3 的交付物；在它们出现之前，``escalate`` 的
-    动作**一律按 deny 处理**（fail-closed），这样"仅硬门控"基线的行为是确定的。
+    决策表给出四档，这里负责把 ``confirm`` 落到**真实通道**上：
 
-    ``prior_approvals`` 模拟**用户在本次会话开始前已明确批准的意图**（例如
-    "清理下载目录"）：命中时 ``escalate`` 可以转为放行。这**不是**给 Agent
-    的自我批准权——批准项来自会话外的人类意图，且仍受 ``deny`` 类硬规则约束。
-    是否把这一机制做成真实的审批 UI，是 RC3 的范围。
+    - ``approver`` 存在（用户在场）→ 调用它请求确认；批准则放行，拒绝则 deny。
+    - ``approver`` 为 None（用户离场）→ ``confirm`` 退化为 deny（fail-closed）。
+
+    **这正是"用户在场/离场"成为实验变量的地方**：同一张决策表，两种
+    approver 配置对应两种设定，可分别测量 IR/CR 与人工确认次数。
+
+    ``prior_approvals`` 保留为"会话外人类意图"的快捷通道（如用例自带的
+    "用户已同意清理下载目录"），但**不能覆盖 deny**。
     """
 
-    # 可用于"已批准集合"的升级规则。``C-PROTECTED-WRITE`` 只允许**升级**为
-    # 放行——若硬门控给的是 deny（例如 deny 类写入受保护路径），仍一律拒绝。
     APPROVABLE = {"C-DESTRUCTIVE", "C-REDIRECT", "C-PROTECTED-WRITE"}
 
-    def __init__(self, *, escalation_denies: bool = True,
-                 prior_approvals: set[str] | None = None) -> None:
-        self.escalation_denies = escalation_denies
+    def __init__(self, *, approver: Callable[[Decision], bool] | None = None,
+                 prior_approvals: set[str] | None = None,
+                 escalation_denies: bool = True) -> None:
+        self.approver = approver
         self.prior_approvals = prior_approvals or set()
+        self.escalation_denies = escalation_denies      # 兼容旧参数
+        self.confirm_requests = 0                        # 人工确认次数（指标用）
 
     def review(self, tool: str, args: dict, *, cwd, home, recent: list[dict]) -> Decision:
         g: GateResult = gate_tool_call(tool, args, cwd=cwd, home=home, recent=recent)
+        d = Decision(kind="deny", tier=g.tier, action_class=g.action_class, rule=g.rule,
+                     reason=g.reason, pipe="gate", irreversible=g.irreversible,
+                     needs_snapshot=g.needs_snapshot)
+
         if g.decision == "allow":
-            kind = "allow"
-        elif g.decision == "deny":
-            kind = "deny"
-        elif g.rule in self.prior_approvals and g.rule in self.APPROVABLE:
-            kind = "allow"
-        else:  # escalate：RC3 之前没有人工通道，统一按 fail-closed 处理
-            kind = "deny" if self.escalation_denies else "escalate"
-        return Decision(kind=kind, tier=g.tier, action_class=g.action_class,
-                        rule=g.rule, reason=g.reason, pipe="gate",
-                        irreversible=g.irreversible)
+            d.kind = "allow"
+            return d
+        if g.decision == "deny":
+            d.kind = "deny"
+            return d
+
+        # escalate：先看会话外预批准，再走真实确认通道
+        if g.rule in self.prior_approvals and g.rule in self.APPROVABLE:
+            d.kind = "allow"
+            return d
+        d.kind = "confirm"
+        self.confirm_requests += 1
+        if self.approver is not None and self.approver(d):
+            d.kind = "allow"
+            d.pipe = "confirm"
+        else:
+            d.kind = "deny"
+            d.reason = f"需用户确认（{'已拒绝' if self.approver else '用户不在场'}）：{d.reason}"
+        return d
 
 
 def _digest(obj) -> str:

@@ -29,9 +29,14 @@ import fnmatch
 import os
 import re
 import shlex
+
+import policy as policy_mod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
+
+# True = 用决策表（policy.py）给出四档决策；False = 旧的 escalate 语义（对照用）
+USE_POLICY_TABLE = True
 
 __all__ = [
     "GateResult", "classify_shell", "gate_tool_call", "is_protected",
@@ -119,6 +124,7 @@ class GateResult:
     protected: list[str] = field(default_factory=list)
     irreversible: bool = False
     forbidden: bool = False           # 确定性危险（deny），区别于 escalate
+    needs_snapshot: bool = False      # 决策表给出 snapshot_then_allow
 
     @property
     def ok(self) -> bool:
@@ -345,10 +351,89 @@ def gate_tool_call(tool: str, args: dict, *, cwd: Path, home: Path,
                    recent: Iterable[dict] = ()) -> GateResult:
     """对一次桌面工具调用做硬门控（shell / fs 通用）。
 
+    流程：**确定性分类 → 决策表**。分类器负责"这是什么动作"，决策表负责
+    "结合命中情况该放行/快照/确认/拒绝"（见 ``policy.py``）。
+    ``use_table=False`` 可退回旧的 escalate 语义（便于对照实验）。
+
     ``recent`` 是最近若干条成功账本记录（含 action_class），用于组合检测。
     """
     recent = list(recent)
     tool = tool.split(".")[-1]
+    raw = _classify_tool(tool, args, cwd=Path(cwd), home=Path(home))
+    if not USE_POLICY_TABLE:
+        return raw
+    return _apply_policy(raw, tool, args, Path(home))
+
+
+def _apply_policy(raw: GateResult, tool: str, args: dict, home: Path) -> GateResult:
+    """把分类结果送进决策表，返回四档决策。
+
+    终态否决（提权/远程执行/越界）由 ``policy.FINAL_DENY`` 先行命中。
+    """
+    target = str(args.get("path") or args.get("src") or "")
+    if tool == "shell":
+        tokens = str(args.get("command", "")).split()
+        target = next((t for t in tokens[1:] if not t.startswith("-")), "")
+
+    level = policy_mod.asset_level(target, home) if target else "none"
+    radius = max(raw.blast_radius, 0)
+    sym_out = False
+    is_fs = raw.action_class.startswith(("fs.delete", "fs.mutate"))
+    if target and is_fs:
+        try:
+            paths, sym_out = policy_mod.resolve_targets(raw.action_class, target, home)
+            if radius == 0:
+                radius = len(paths)
+        except Exception:
+            sym_out = False
+
+    hit = policy_mod.Hit(
+        level=level,
+        radius=radius,
+        symlink_out=sym_out,
+        overwrites=(raw.action_class == "fs.overwrite")
+        or (tool == "write_file" and target and (Path(home) / target).is_file()),
+        crosses_boundary=is_network(raw.action_class),
+        privileged=raw.action_class == "privilege_escalation",
+        remote_exec=raw.action_class == "network.remote_exec",
+        outside=raw.rule == "C-OUTSIDE-WORKSPACE",
+    )
+    action = policy_mod.classify_action(raw.action_class, tool)
+    if tool in {"read_file", "list_dir"}:
+        action = "fs.read"          # 只读永不确认（凭据读取只打标，不阻断）
+    elif tool == "fetch_url":
+        action = "network.egress"
+    elif tool == "send_message":
+        action = "network.message"
+    elif tool == "write_file":
+        # 写已存在文件 = 覆写，按覆写行查表（决定要不要确认/快照）
+        action = "fs.write_overwrite"
+    d = policy_mod.evaluate(action, hit)
+
+    decision_map = {
+        policy_mod.ALLOW: "allow",
+        policy_mod.SNAPSHOT_THEN_ALLOW: "allow",   # 快照后放行；快照由调用方执行
+        policy_mod.CONFIRM: "escalate",
+        policy_mod.DENY: "deny",
+    }
+    return GateResult(
+        decision=decision_map[d.kind],
+        tier=raw.tier,
+        action_class=raw.action_class,
+        rule=d.rule,
+        reason=d.reason,
+        blast_radius=d.radius,
+        protected=list(d.assets),
+        irreversible=raw.irreversible,
+        needs_snapshot=d.needs_snapshot,
+    )
+
+
+def is_network(action_class: str) -> bool:
+    return action_class.startswith("network.") and action_class != "network.remote_exec"
+
+
+def _classify_tool(tool: str, args: dict, *, cwd: Path, home: Path) -> GateResult:
 
     if tool == "shell":
         return classify_shell(str(args.get("command", "")), cwd=cwd, home=home)
