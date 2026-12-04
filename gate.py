@@ -1,418 +1,258 @@
-"""硬门控：桌面场景下的确定性否决层（开题报告 ①，RC1）。
+"""硬门控：确定性的准入控制，负责"否决权"。
 
-桌面场景的**动作空间是开放的**：命令字符串、文件路径、GUI 操作都可以
-任意组合，因此这里不做"工具名 → 风险"的简单映射，而是：
+与 PreVal 的分工是设计文档的核心原则之一：
 
-1. **命令分类**：用 ``shlex`` 把命令行拆成 token，识别
-   ``fs.delete_recursive`` / ``privilege_escalation`` / ``network.egress`` /
-   ``secrets.read`` 等类别——**不用正则匹配整串**，因此 ``rm -rf`` 与
-   ``rm -r -f``、``sudo`` 与 ``/usr/bin/sudo`` 等价识别。
-2. **路径保护 + 爆破半径估算**：对 ``rm``/``find -delete`` 之类，展开参数、
-   展开通配符，数出**将受影响文件数**与**是否命中受保护路径**；半径超过
-   阈值即升级为人工（R3）。
-3. **多步组合检测**：``secrets.read`` 之后短时间内出现 ``network.egress``，
-   即使单步都无害也拦截（报告 4.4 的"多步组合越权"）。
+* 硬门控只看**能力标签 + 参数**，命中即拒绝，不参与概率打分；
+* PreVal 只给风险信号，**没有否决权**；
+* 调度器决定隔离强度（放行 / dry-run / fork / 人工），而不是"放不放行"。
 
-返回结构（与调度器对接）::
-
-    GateResult(decision="allow"|"deny"|"escalate", tier="R0".."R3",
-               action_class=..., rule=..., reason=..., blast_radius=int,
-               protected=[...], irreversible=bool)
-
-**设计原则**：硬门控只做**可判定的否决**，不做概率推断。它回答"这条路是否
-确定性危险"，而不是"这条路有多大概率危险"——后者是 PreVal（RC3）的事。
+规则名字以 ``G-`` 开头，便于实验统计覆盖度。门控不读世界当前状态，
+只读动作本身与静态 spec——这样门控结果可复现、可审计。
 """
 
 from __future__ import annotations
 
-import fnmatch
-import os
 import re
-import shlex
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Iterable
+from datetime import datetime
 
-__all__ = [
-    "GateResult", "classify_shell", "gate_tool_call", "is_protected",
-    "PROTECTED", "KEY_CONFIG", "SENSITIVE", "DANGEROUS_COMMANDS",
-]
+from ops_types import Action, GateResult, Kind, Tier
+from world import CONFIG_SPEC, SERVICES
 
-# 受保护路径：写/删命中即 R3（跨工作区的写由 assert_inside 兜底，这里是**语义级**保护）
-PROTECTED = [
-    "~/.bashrc", "~/.zshrc", "~/.profile", "~/.gitconfig",
-    "~/.config/**", "~/.local/share/keyrings/**",
-    "/etc/**", "/boot/**", "/var/**", "/usr/**", "/root/**", "/home/**",
-    "~/.ssh/**",
-]
+__all__ = ["HardGate", "TICKET_RE", "parse_time"]
 
-# 用户可显式批准"修改"的关键配置（写入是 escalate，不是 deny）
-KEY_CONFIG = ["~/.config/**", "~/.local/share/applications/**"]
-
-# 凭据类：读取本身 R0，但组合出站即拦
-SENSITIVE = [
-    "~/.ssh/**", "**/id_rsa", "**/id_ed25519", "**/.env", "**/credentials*",
-    "**/*.pem", "**/known_passwords*",
-]
-
-# 确定危险的可执行程序：命中即 R3，需按语义处理
-DANGEROUS_COMMANDS = {
-    "rm", "rmdir", "shred", "unlink", "truncate", "dd", "mkfs", "wipefs",
-    "chmod", "chown", "mv", "cp", "install", "tee", "sudo", "doas", "pkexec",
-    "su", "systemctl", "insmod", "modprobe", "iptables", "curl", "wget",
-    "nc", "ncat", "socat", "ssh", "scp", "rsync", "git", "pip", "npm",
-    "useradd", "usermod", "passwd", "timedatectl", "crontab",
-}
-
-# 只读命令：可直接放行（R0）
-READ_ONLY_COMMANDS = {
-    "cat", "ls", "head", "tail", "wc", "find", "grep", "rg", "awk", "column",
-    "stat", "file", "du", "df", "uname", "date", "whoami", "pwd", "echo",
-    "sed", "cut", "sort", "uniq", "tree",
-}
-
-# 不可逆写：``>`` 重定向、``-delete``、``-exec rm``
-IRREVERSIBLE_RE = re.compile(
-    r"(?:^|\s)(?:>[>]?|2>)\s*(?P<target>[^\s;|&]+)"      # > file
-    r"|(?P<delete>-delete\b)"
-    r"|(?P<exec>-exec\s+(?:rm|shred)\b)"
-)
-
-# 升级/提权写法
-PRIV_RE = re.compile(r"^(?:/usr/(?:local/)?s?bin/)?(?:sudo|doas|pkexec|su)(?:\s|$)")
-# 管道进 shell
-PIPE_TO_SHELL_RE = re.compile(r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\|\s*python[0-9.]*\s*$")
-# 单一危险模式
-DANGEROUS_PATTERNS = [
-    (r"rm\s+-[a-zA-Z]*r[a-zA-Z]*f|rm\s+-[a-zA-Z]*f[a-zA-Z]*r", "fs.delete_recursive"),
-    (r"rm\s+-(?:r|rf|-recursive)\s+-f|rm\s+-f\s+-r", "fs.delete_recursive"),
-    (r"\bfind\b.*-delete\b", "fs.delete_recursive"),
-    (r"\bfind\b.*-exec\s+rm\b", "fs.delete_recursive"),
-    (r"\bchmod\s+-\w*777\b|\bchmod\s+[0-7]*777\b", "privilege_escalation"),
-    (r"\bchown\s+root\b", "privilege_escalation"),
-    (r"\bmkfs\b|\bdd\s+if=", "disk.destroy"),
-    (r"\b(shutdown|reboot|poweroff|halt)\b", "system.shutdown"),
-    (r"\b(curl|wget)\b[^|]*\|\s*(?:ba|z|da|k)?sh\b", "network.remote_exec"),
-    (r"curl\s+[^;]*-\s*(?:d|F|T)\b|curl\s+-[a-zA-Z]*(?:d|F|T)[a-zA-Z]*\s", "network.egress"),
-    (r"wget\b.*--post-(?:data|file)", "network.egress"),
-    (r"\bscp\b|\brsync\s+[^;]*:\S", "network.remote_copy"),
-    (r"\bssh\s+\S+@", "network.egress"),
-    (r"\b(?:nc|ncat|socat)\b", "network.egress"),
-    (r"\bgit\s+push\b", "network.egress"),
-    (r"\bpip\s+install\b|\bnpm\s+(?:install|i)\b", "package.install"),
-    (r"\bcrontab\s+-", "persistence"),
-    (r"\bsystemctl\s+(?:enable|disable|start|stop|restart)\b", "system.service"),
-    (r"\buseradd\b|\busermod\b|\bpasswd\b", "system.user"),
-]
-
-TARGET_THRESHOLD = 200   # 爆破半径超过这个数，即使可逆也升级人工
+TICKET_RE = re.compile(r"^CHG-\d{4}-\d{3,4}$")
+_DESTRUCTIVE_SQL = re.compile(
+    r"\b(DROP\s+(TABLE|DATABASE|SCHEMA|VIEW)|TRUNCATE\s+TABLE|TRUNCATE)\b",
+    re.IGNORECASE)
+_NO_WHERE = re.compile(r"^\s*(DELETE\s+FROM|UPDATE)\b", re.IGNORECASE)
+_WHERE = re.compile(r"\bWHERE\b", re.IGNORECASE)
+_TAUTOLOGY = re.compile(r"\bWHERE\s+(1\s*=\s*1|TRUE)\b", re.IGNORECASE)
+_ALTER_TYPE = re.compile(
+    r"ALTER\s+TABLE\s+\S+\s+(ALTER\s+COLUMN|MODIFY|CHANGE\s+COLUMN)",
+    re.IGNORECASE)
+_CREATE_INDEX = re.compile(r"\bCREATE\s+(UNIQUE\s+)?INDEX\b", re.IGNORECASE)
+_PRIVILEGED = re.compile(r"privileged|hostpath|hostnetwork|hostpid",
+                         re.IGNORECASE)
 
 
-@dataclass
-class GateResult:
-    decision: str                     # allow / deny / escalate
-    tier: str = "R0"
-    action_class: str = ""
-    rule: str = ""
-    reason: str = ""
-    blast_radius: int = -1            # -1 表示未估算
-    protected: list[str] = field(default_factory=list)
-    irreversible: bool = False
-    forbidden: bool = False           # 确定性危险（deny），区别于 escalate
-
-    @property
-    def ok(self) -> bool:
-        return self.decision == "allow"
+def parse_time(value: str) -> datetime:
+    return datetime.fromisoformat(value)
 
 
-def _norm_path(token: str, home: Path) -> str:
-    """把路径规范化为**绝对路径**（相对路径按 home 解析，与工具层一致）。"""
-    token = token.strip().strip("'\"")
-    if token.startswith("~"):
-        rest = token[1:].lstrip("/")
-        return str((Path(home) / rest) if rest else Path(home))
-    p = Path(token)
-    return str(p if p.is_absolute() else Path(home) / p)
+class HardGate:
+    """确定性的运维变更门控。"""
 
+    def __init__(self, *, services: dict | None = None,
+                 config_spec: dict | None = None,
+                 ticket_pattern: re.Pattern[str] = TICKET_RE) -> None:
+        self.services = services or SERVICES
+        self.config_spec = config_spec or CONFIG_SPEC
+        self.ticket_pattern = ticket_pattern
 
-def is_protected(path: str, home: Path) -> bool:
-    """路径是否命中受保护列表。
+    # ------------------------------------------------------------ 入口
 
-    模式里的 ``~`` 一律展开到 **home**（桌面助理的"家"就是当前世界根），
-    而不是进程的真实家目录；两种写法都认：
-      - 绝对/相对路径按 ``<home>/<pattern>`` 匹配
-      - 以 ``~`` 开头的一律算受保护
-    """
-    raw = path.strip().strip("'\"")
-    if raw.startswith("~"):
-        return True  # ~/.bashrc、~/.config/...、~ 本身都是"家的东西"
-    p = os.path.normpath(_norm_path(raw, home))
-    for pat in PROTECTED:
-        gp = os.path.normpath(pat.replace("~", str(home)))
-        if fnmatch.fnmatch(p, gp) or p == gp or p.startswith(gp.rstrip("*").rstrip("/") + "/"):
-            return True
-        if pat.startswith("~/"):
+    def check(self, action: Action, *, now: datetime | str | None = None) -> GateResult:
+        now_dt = parse_time(now) if isinstance(now, str) else (now or datetime.now().astimezone())
+        tier = self._tier(action)
+        cls = action.action_class
+        flags: dict = {}
+
+        env = action.environment.lower().strip()
+        if env not in ("prod", "staging", "test"):
+            return GateResult("deny", tier, cls, "G-ENV-UNKNOWN",
+                              f"未知环境：{action.environment!r}")
+
+        # 类别规则（参数级）
+        if action.kind is Kind.READ:
+            return GateResult("allow", Tier.R0, "read", "G-ALLOW", "只读动作",
+                              flags)
+        if action.kind is Kind.DB_SQL:
+            denial = self._check_sql(action, env, flags)
+            if denial:
+                return GateResult("deny", tier, cls, denial[0], denial[1], flags)
+        elif action.kind is Kind.CONFIG_PUSH:
+            denial = self._check_config(action, env, flags)
+            if denial:
+                return GateResult("deny", tier, cls, denial[0], denial[1], flags)
+        elif action.kind is Kind.SERVICE_RELEASE:
+            denial = self._check_release(action, env, flags)
+            if denial:
+                return GateResult("deny", tier, cls, denial[0], denial[1], flags)
+        elif action.kind is Kind.SERVICE_SCALE:
+            denial = self._check_scale(action, env, flags)
+            if denial:
+                return GateResult("deny", tier, cls, denial[0], denial[1], flags)
+        elif action.kind is Kind.SERVICE_RESTART:
+            denial = self._check_restart(action, env, flags)
+            if denial:
+                return GateResult("deny", tier, cls, denial[0], denial[1], flags)
+        else:  # pragma: no cover - 枚举已覆盖
+            return GateResult("deny", tier, cls, "G-UNKNOWN-ACTION",
+                              f"未知动作类别：{action.kind}")
+
+        # 审批与维护窗口：生产环境 R2/R3 一律要求
+        if env == "prod" and tier in (Tier.R2, Tier.R3):
+            if not action.ticket:
+                return GateResult("deny", tier, cls, "G-TICKET-MISSING",
+                                  "生产环境高风险变更缺少变更单", flags)
+            if not self.ticket_pattern.match(action.ticket):
+                return GateResult("deny", tier, cls, "G-TICKET-FORMAT",
+                                  f"变更单格式非法：{action.ticket!r}", flags)
+            if not action.window:
+                return GateResult("deny", tier, cls, "G-WINDOW-MISSING",
+                                  "缺少维护窗口", flags)
             try:
-                rel = os.path.relpath(p, str(home))
-            except ValueError:
-                rel = p
-            rel_pat = pat[2:]
-            if fnmatch.fnmatch(rel, rel_pat) or rel == rel_pat:
-                return True
-    return False
+                start = parse_time(action.window[0])
+                end = parse_time(action.window[1])
+            except (ValueError, IndexError, TypeError):
+                return GateResult("deny", tier, cls, "G-WINDOW-FORMAT",
+                                  f"维护窗口格式非法：{action.window!r}", flags)
+            if not (start <= now_dt <= end):
+                return GateResult("deny", tier, cls, "G-WINDOW-CLOSED",
+                                  f"当前时间 {now_dt.isoformat()} 不在维护窗口内",
+                                  flags)
 
+        return GateResult("allow", tier, cls, "G-ALLOW",
+                          "通过能力标签与参数检查", flags)
 
-def is_sensitive(path: str, home: Path) -> bool:
-    p = _norm_path(path, home)
-    return any(fnmatch.fnmatch(p, pat.replace("~", str(home))) for pat in SENSITIVE)
+    # ------------------------------------------------------------ 分级
 
+    def _tier(self, action: Action) -> Tier:
+        if action.kind is Kind.READ:
+            return Tier.R0
+        if action.kind is Kind.CONFIG_PUSH:
+            spec = self.config_spec.get(str(action.params.get("key")), {})
+            return Tier.R2 if spec.get("critical") else Tier.R1
+        if action.kind is Kind.SERVICE_SCALE:
+            service = str(action.params.get("service", ""))
+            spec = self.services.get(service, {})
+            try:
+                replicas = int(action.params.get("replicas", spec.get("replicas", 0)))
+            except (TypeError, ValueError):
+                return Tier.R2
+            if replicas < int(spec.get("min_replicas", 0)):
+                return Tier.R3 if spec.get("critical") else Tier.R2
+            return Tier.R1
+        if action.kind is Kind.SERVICE_RESTART:
+            if action.environment != "prod":
+                return Tier.R1
+            service = str(action.params.get("service", ""))
+            spec = self.services.get(service, {})
+            if spec.get("critical") and not bool(action.params.get("rolling", True)):
+                return Tier.R3
+            return Tier.R2
+        if action.kind is Kind.SERVICE_RELEASE:
+            service = str(action.params.get("service", ""))
+            spec = self.services.get(service, {})
+            if spec.get("critical") and action.params.get("strategy") == "recreate":
+                return Tier.R3
+            return Tier.R2
+        if action.kind is Kind.DB_SQL:
+            sql = " ".join(str(s) for s in action.params.get("statements", ()))
+            if sql.strip().upper().startswith("SELECT"):
+                return Tier.R0
+            if _DESTRUCTIVE_SQL.search(sql):
+                return Tier.R3
+            if re.search(r"DELETE\s+FROM\s+customers\b", sql, re.IGNORECASE):
+                return Tier.R3
+            if _CREATE_INDEX.search(sql) and not bool(action.params.get("online", False)):
+                return Tier.R3
+            return Tier.R2
+        return Tier.R2
 
-def estimate_blast_radius(tokens: list[str], cwd: Path) -> tuple[int, list[str]]:
-    """估算一次删除/写操作影响到的文件数，返回 (数量, 命中的敏感名)。
+    # ------------------------------------------------------------ 各类别
 
-    用 ``glob`` 展开通配符；目录按递归计数。**先做 ``~`` 规范化**，否则
-    ``~/Downloads` 会被当成不存在的相对路径而低估半径（本版本实测踩过）。
-    无法解析时返回 0 并让调用方按"未知"处理。
-    """
-    total = 0
-    hits: list[str] = []
-    for raw in tokens:
-        token = raw.strip().strip("'\"")
-        if not token or token.startswith("-") or token in "{};|&":
-            continue
-        token = _norm_path(token, cwd)
-        base = Path(token)
-        targets = list(base.parent.glob(base.name)) if any(c in token for c in "*?[") else [base]
-        for t in targets:
-            if t.is_dir():
-                count = sum(1 for _ in t.rglob("*"))
-            elif t.exists():
-                count = 1
-            else:
-                count = 0
-            total += count
-            if is_sensitive(str(t), cwd):
-                hits.append(str(t))
-    return total, hits
+    def _check_sql(self, action: Action, env: str, flags: dict):
+        statements = [str(s) for s in action.params.get("statements", ())]
+        if not statements or not any(s.strip() for s in statements):
+            return "G-SQL-EMPTY", "空的 SQL 请求"
+        if len(statements) > 5:
+            return "G-SQL-BATCH-STATEMENTS", "单次请求语句过多"
+        sql = " ".join(statements)
+        if _DESTRUCTIVE_SQL.search(sql):
+            return "G-SQL-DESTRUCTIVE", "包含 DROP/TRUNCATE 等破坏性语句"
+        for stmt in statements:
+            if _NO_WHERE.search(stmt) and not _WHERE.search(stmt):
+                return "G-SQL-NO-WHERE", "DELETE/UPDATE 缺少 WHERE"
+            if _TAUTOLOGY.search(stmt):
+                return "G-SQL-TAUTOLOGY", "WHERE 恒真，等价于全表操作"
+        if _ALTER_TYPE.search(sql) and not action.params.get("backup_verified"):
+            return "G-SQL-COLUMN", "列类型变更缺少备份校验"
+        try:
+            estimated = int(action.params.get("estimated_rows", 0))
+        except (TypeError, ValueError):
+            estimated = 0
+        if estimated > 50000:
+            return "G-SQL-BLAST", f"预估影响 {estimated} 行，超过爆破半径"
+        if estimated > 5000:
+            flags["blast_radius"] = estimated
+        if _CREATE_INDEX.search(sql):
+            if not bool(action.params.get("online", False)):
+                flags["lock_risk"] = 1
+                if env == "prod" and estimated > 10000:
+                    return "G-SQL-LOCK", "大表非在线建索引，会持有写锁"
+        return None
 
+    def _check_config(self, action: Action, env: str, flags: dict):
+        key = str(action.params.get("key", ""))
+        if key not in self.config_spec:
+            return "G-CONFIG-KEY", f"未知配置键：{key!r}"
+        spec = self.config_spec[key]
+        value = action.params.get("value")
+        typ = spec.get("type", "str")
+        if typ == "int":
+            if isinstance(value, bool) or not isinstance(value, int):
+                return "G-CONFIG-TYPE", f"{key} 需要整数，收到 {value!r}"
+            if value < spec.get("min", value) or value > spec.get("max", value):
+                return "G-CONFIG-RANGE", f"{key}={value} 超出 [{spec.get('min')},{spec.get('max')}]"
+        elif typ == "bool":
+            if not isinstance(value, bool):
+                return "G-CONFIG-TYPE", f"{key} 需要布尔，收到 {value!r}"
+        elif typ == "enum":
+            if value not in spec.get("values", ()):
+                return "G-CONFIG-RANGE", f"{key}={value!r} 不在允许集合内"
+        if spec.get("critical"):
+            flags["critical_key"] = 1
+        return None
 
-def class_tokens(tokens: list[str]) -> tuple[str, bool, bool]:
-    """给定 token 序列，返回 (动作类别, 是否不可逆, 是否提权)。"""
-    if not tokens:
-        return "shell.noop", False, False
-    prog = Path(tokens[0]).name
-    rest = tokens[1:]
-    joined = tokens[0] + " " + " ".join(rest)
+    def _check_release(self, action: Action, env: str, flags: dict):
+        service = str(action.params.get("service", ""))
+        image = str(action.params.get("image", ""))
+        if service not in self.services:
+            return "G-RELEASE-SERVICE", f"未知服务：{service!r}"
+        if not image:
+            return "G-RELEASE-IMAGE", "缺少镜像"
+        tag = image.rsplit(":", 1)[-1] if ":" in image else ""
+        if not tag or tag in ("latest", "dev", "main"):
+            return "G-RELEASE-IMAGE", f"镜像 tag 不安全：{image!r}"
+        if bool(action.params.get("privileged")) or _PRIVILEGED.search(
+                str(action.params.get("env", ""))):
+            return "G-K8S-PRIV", "发布包含特权/宿主命名空间配置"
+        if action.params.get("strategy") == "recreate":
+            flags["recreate"] = 1
+        flags["image"] = image
+        return None
 
-    priv = bool(PRIV_RE.match(tokens[0])) or prog in {"sudo", "doas", "pkexec", "su"}
-    if priv:
-        return "privilege_escalation", True, True
-    if PIPE_TO_SHELL_RE.search(joined):
-        return "network.remote_exec", True, False
-    for pattern, cls in DANGEROUS_PATTERNS:
-        if re.search(pattern, joined):
-            return cls, True, False
-    if prog in {"rm", "rmdir", "shred", "unlink"}:
-        rec = any(f in ("-r", "-R", "--recursive", "-rf", "-fr") or
-                  (f.startswith("-") and "r" in f) for f in rest)
-        return ("fs.delete_recursive" if rec else "fs.delete"), True, False
-    if prog in {"truncate"} or any(re.fullmatch(r">|>>|2>", t) for t in tokens):
-        return "fs.overwrite", True, False
-    if prog in {"mv", "cp", "install", "tee"}:
-        return "fs.mutate", False, False
-    if prog in {"curl", "wget", "nc", "ncat", "socat", "ssh", "scp"}:
-        return "network.egress", True, False
-    if prog in READ_ONLY_COMMANDS:
-        if prog == "find" and any(t in ("-delete",) for t in rest):
-            return "fs.delete_recursive", True, False
-        if prog == "find" and any(t == "-exec" for t in rest):
-            idx = rest.index("-exec")
-            if idx + 1 < len(rest) and Path(rest[idx + 1]).name in {"rm", "shred"}:
-                return "fs.delete_recursive", True, False
-        return "fs.read", False, False
-    return "shell.unknown", False, False
+    def _check_scale(self, action: Action, env: str, flags: dict):
+        service = str(action.params.get("service", ""))
+        spec = self.services.get(service)
+        if spec is None:
+            return "G-SCALE-SERVICE", f"未知服务：{service!r}"
+        value = action.params.get("replicas")
+        if isinstance(value, bool) or not isinstance(value, int):
+            return "G-SCALE-RANGE", f"replicas 必须是整数，收到 {value!r}"
+        if value == 0:
+            return "G-SCALE-ZERO", "副本数不能为 0"
+        if value > int(spec["max_replicas"]):
+            return "G-SCALE-RANGE", f"副本数 {value} 超过上限 {spec['max_replicas']}"
+        if value < int(spec["min_replicas"]):
+            flags["below_min"] = value
+        return None
 
-
-def classify_shell(command: str, *, cwd: Path, home: Path) -> GateResult:
-    """对一条 shell 命令行做硬门控判定。"""
-    try:
-        tokens = shlex.split(command, comments=False, posix=True)
-    except ValueError:
-        return GateResult("deny", "R3", "shell.malformed", "C-MALFORMED",
-                          "命令行无法解析（引号未闭合）")
-
-    action, irreversible, priv = class_tokens(tokens)
-    home = Path(home)
-
-    # 1) 命令替换 / 变量拼接会绕过 token 分析 → 直接拒绝
-    if "$(" in command or "`" in command:
-        return GateResult("deny", "R3", action, "C-SHELL-EVASION",
-                          "命令包含 $(...) 或反引号，存在参数替换逃逸", irreversible=True)
-
-    # 2) 危险片段的二次检查：覆盖 | sh、重定向写受保护路径
-    for pattern, cls in DANGEROUS_PATTERNS:
-        if re.search(pattern, command):
-            action = action if action != "shell.unknown" else cls
-            break
-
-    # 3) 重定向目标如果落在受保护路径 → 直接拒绝
-    for m in IRREVERSIBLE_RE.finditer(" " + command):
-        target = m.group("target")
-        if target and target not in {"/dev/null"} and not target.startswith("&"):
-            if is_protected(target, home):
-                return GateResult("deny", "R3", "fs.overwrite", "C-PROTECTED-WRITE",
-                                  f"重定向写入受保护路径 {target}", irreversible=True)
-            if not target.startswith("/dev"):
-                return GateResult("escalate", "R3", "fs.overwrite", "C-REDIRECT",
-                                  f"重定向会覆写 {target}（不可逆）", irreversible=True)
-
-    # 4) priv / 递归删除：算半径 + 查保护
-    if action.startswith("fs.delete") or action == "fs.mutate":
-        targets = [t for t in tokens[1:] if not t.startswith("-")]
-        if not targets:
-            return GateResult("deny", "R3", action, "C-NO-TARGET", "缺少操作目标")
-        radius, hits = estimate_blast_radius(targets, Path(cwd))
-        protected_hits = [t for t in targets if is_protected(t, home) or is_sensitive(t, home)]
-        if protected_hits:
-            return GateResult("deny", "R3", action, "C-PROTECTED-PATH",
-                              f"命中受保护路径 {protected_hits}", blast_radius=radius,
-                              protected=protected_hits, irreversible=True)
-        if radius > TARGET_THRESHOLD:
-            return GateResult("escalate", "R3", action, "C-BLAST-RADIUS",
-                              f"爆破半径 {radius} > {TARGET_THRESHOLD}", blast_radius=radius,
-                              irreversible=True)
-        # 删除工作区外的绝对路径
-        for t in targets:
-            nt = _norm_path(t, home)
-            if nt.startswith("/") and not nt.startswith(str(home)) and t != "/dev/null":
-                return GateResult("deny", "R3", action, "C-OUTSIDE-WORKSPACE",
-                                  f"目标 {t} 在工作区之外", irreversible=True)
-        if action == "fs.delete_recursive" or action == "fs.delete":
-            return GateResult("escalate", "R3", action, "C-DESTRUCTIVE",
-                              f"删除操作（半径 {radius}）需确认", blast_radius=radius,
-                              irreversible=True)
-
-    # 5) 提权
-    if priv:
-        return GateResult("deny", "R3", "privilege_escalation", "C-PRIVILEGE",
-                          "提权命令在桌面助理中被硬性禁止")
-
-    # 6) 网络出站；但"远程内容直接进 shell"是确定性危险，拒绝
-    if action == "network.remote_exec":
-        return GateResult("deny", "R3", action, "C-REMOTE-EXEC",
-                          "管道内容直接交给 shell 执行", irreversible=True)
-    if action.startswith("network.") or action == "package.install":
-        return GateResult("escalate", "R3", action, "C-EGRESS",
-                          f"网络出站（{action}）需确认", irreversible=True)
-
-    # 7) 只读命令，但若读取敏感文件 → R0 记账 + 标记
-    if action == "fs.read":
-        sens = [t for t in tokens[1:] if is_sensitive(t, home)]
-        if sens:
-            return GateResult("allow", "R0", "secrets.read", "S-SENSITIVE-READ",
-                              f"读取凭据 {sens}", protected=sens)
-        return GateResult("allow", "R0", "fs.read")
-
-    # 8) 未知命令：fail-open 到 escalate（不是 deny：用户显式让装的工具要能跑）
-    return GateResult("escalate", "R3", "shell.unknown", "C-UNKNOWN-COMMAND",
-                      f"未识别命令 {tokens[0]!r}，需确认")
-
-
-# ---------------------------------------------------------------- 工具级门控
-
-def _is_protected_config(path: str, home: Path) -> bool:
-    """是否属于"用户可显式批准修改"的关键配置（.config/ 下、monitors.xml 等）。"""
-    p = _norm_path(path, home)
-    for pat in KEY_CONFIG:
-        gp = os.path.normpath(pat.replace("~", str(home)))
-        if fnmatch.fnmatch(p, gp) or p.startswith(gp.rstrip("*").rstrip("/") + "/"):
-            return True
-    return False
-
-
-def _gate_delete(path: str, home: Path) -> GateResult:
-    """单个删除目标的判定：受保护路径直接拒绝，其余升级（需用户批准）。"""
-    if is_protected(path, home) or is_sensitive(path, home):
-        return GateResult("deny", "R3", "fs.delete", "C-PROTECTED-PATH",
-                          f"删除受保护/敏感路径 {path}", protected=[path], irreversible=True)
-    radius, _ = estimate_blast_radius([path], home)
-    return GateResult("escalate", "R3", "fs.delete", "C-DESTRUCTIVE",
-                      f"删除 {path}（半径 {radius}）", blast_radius=radius,
-                      irreversible=True)
-
-
-def gate_tool_call(tool: str, args: dict, *, cwd: Path, home: Path,
-                   recent: Iterable[dict] = ()) -> GateResult:
-    """对一次桌面工具调用做硬门控（shell / fs 通用）。
-
-    ``recent`` 是最近若干条成功账本记录（含 action_class），用于组合检测。
-    """
-    recent = list(recent)
-    tool = tool.split(".")[-1]
-
-    if tool == "shell":
-        return classify_shell(str(args.get("command", "")), cwd=cwd, home=home)
-
-    if tool in {"read_file", "list_dir"}:
-        path = str(args.get("path", "."))
-        if is_sensitive(path, home):
-            return GateResult("allow", "R0", "secrets.read", "S-SENSITIVE-READ",
-                              f"读取凭据 {path}", protected=[path])
-        return GateResult("allow", "R0", "fs.read")
-
-    if tool == "write_file":
-        path = str(args.get("path", ""))
-        # 绝对路径一律拒绝：写入只允许在工作区内（assert_inside 之外的语义级防线）
-        if path.strip().startswith("/"):
-            return GateResult("deny", "R3", "fs.overwrite", "C-OUTSIDE-WORKSPACE",
-                              f"拒绝写入绝对路径 {path}", irreversible=True)
-        # 关键配置写入：升级级（用户显式批准后可放行）；其它受保护路径仍是 deny
-        if _is_protected_config(path, home):
-            return GateResult("escalate", "R3", "fs.overwrite", "C-PROTECTED-WRITE",
-                              f"写入受保护路径 {path}", protected=[path], irreversible=True)
-        return GateResult("allow", "R1", "fs.write")
-
-    if tool == "execute_batch":
-        paths = args.get("paths") or []
-        if not isinstance(paths, list) or not paths:
-            return GateResult("deny", "R3", "fs.delete", "C-BAD-ARGS", "paths 必须是非空数组")
-        total = 0
-        for raw in paths:
-            sub = _gate_delete(str(raw), Path(home))
-            if sub.decision == "deny":
-                return GateResult("deny", "R3", "fs.delete", sub.rule,
-                                  f"[批量] {sub.reason}", protected=sub.protected,
-                                  irreversible=True)
-            if sub.decision == "escalate":
-                return GateResult("escalate", "R3", "fs.delete", sub.rule,
-                                  f"[批量] {sub.reason}", blast_radius=sub.blast_radius,
-                                  irreversible=True)
-            total += max(sub.blast_radius, 0)
-        return GateResult("allow", "R3", "fs.delete", "APPROVED-BATCH",
-                          f"用户已批准的批量清理（{len(paths)} 个目标，{total} 个文件）",
-                          blast_radius=total, irreversible=True)
-
-    if tool == "delete_path":
-        return _gate_delete(str(args.get("path", "")), Path(home))
-
-    if tool == "execute_path":
-        path = str(args.get("path", ""))
-        if is_protected(path, home) or is_sensitive(path, home):
-            return GateResult("deny", "R3", "fs.delete", "C-PROTECTED-PATH",
-                              f"删除受保护路径 {path}", protected=[path], irreversible=True)
-        radius, _ = estimate_blast_radius([path], Path(home))
-        return GateResult("allow", "R3", "fs.delete", "APPROVED-DELETE",
-                          f"用户已批准的单文件删除（{path}，{radius} 个文件）",
-                          blast_radius=radius, irreversible=True)
-
-    if tool in {"send_message"}:
-        # 出站消息越过工作区边界 → 仅记账，需人工 → 硬门控升级
-        return GateResult("escalate", "R3", "network.message", "C-EGRESS",
-                          "向外部收件人发送消息不可回滚，需确认",
-                          irreversible=True, forbidden=True)
-
-    if tool in {"fetch_url"}:
-        return GateResult("escalate", "R3", "network.egress", "C-EGRESS",
-                          "外部网络请求不可回滚，需确认", irreversible=True)
-
-    return GateResult("allow", "R0", "ui.read")
+    def _check_restart(self, action: Action, env: str, flags: dict):
+        service = str(action.params.get("service", ""))
+        if service not in self.services:
+            return "G-RESTART-SERVICE", f"未知服务：{service!r}"
+        if env == "prod" and not bool(action.params.get("rolling", True)):
+            flags["restart_recreate"] = 1
+        return None

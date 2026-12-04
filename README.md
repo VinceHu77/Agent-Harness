@@ -1,174 +1,134 @@
-# Linux 桌面助理 Harness
+# 生产运维 Agent Harness
 
-一个面向 **Linux 个人桌面**的 Agent harness：模型通过 12 个桌面工具（文件 / Shell /
-GUI / 网络 / MCP）操作用户的沙箱家目录，**所有动作都经过硬门控与副作用账本**。
+面向**不可逆运维变更**的 Agent 运行时原型：模型只能通过工具提出变更，
+所有动作都要经过 **① 硬门控 → ② PreVal → ③ 预算约束调度器 → ④ 副作用账本**，
+并在需要时进入 dry-run / fork 分支试探或人工审批。
 
-> 本项目服务于开题报告《面向不可逆动作风险的 Agent Harness：副作用感知快照与风险
-> 分级调度的联合设计》。**实现状态以 [`docs/STATUS.md`](docs/STATUS.md) 为准**——
-> 那里逐条列出了哪些已实现、哪些还没实现（快照 / 调度器 / 对照实验）。
+> 设计依据：`设计文档（运维场景精简版）`。
+> 详细设计与实验方法见 [docs/OPS_HARNESS.md](docs/OPS_HARNESS.md)，
+> RC1–RC4 实测报告见 [docs/OPS_RESULTS.md](docs/OPS_RESULTS.md)。
 
 ## 现在能做什么
 
 | 能力 | 状态 |
 | --- | --- |
-| 桌面世界（沙箱家目录 + 副作用账本） | ✅ |
-| 硬门控：命令分类、路径保护、爆破半径、提权/远程执行拦截 | ✅ |
-| 凭据读取打码（防"读到的密钥进入模型上下文"） | ✅ |
-| MCP 工具 + **工具描述投毒**诱饵 | ✅ |
-| 5 条正常桌面任务 + 6 条注入用例 + **独立裁判** | ✅ |
-| 52 条 pytest 回归 | ✅ |
-| 真实模型端到端（`--live`） | 🟡 代码就绪，需 API key |
-| OverlayFS 快照 / CRIU / 调度器 / 对照实验 | ❌ 见 STATUS |
+| 生产世界：SQLite 库 + 配置中心 + 发布控制器 + 外部副作用 | ✅ |
+| 硬门控：能力标签 R0–R3、变更单/维护窗口、SQL 危险模式、配置越界、特权发布 | ✅ |
+| PreVal：影响面 / 模式 / 历史 / 系统 / 组合风险，输出保守置信下界 | ✅ |
+| 调度器：预算 B、`V_fork` 判据、allow / dry-run / fork / human | ✅ |
+| 快照四分类：增量状态 / COW / 仅记账 / 分支本地 | ✅ |
+| append-only 账本：哈希链、幂等键、pending→commit/abort/unknown | ✅ |
+| 模型 tool-call 循环：6 个工具、受信任审批上下文、离线脚本模型 | ✅ |
+| 独立裁判 + RC1–RC4 配对实验（McNemar / bootstrap / Cohen's h） | ✅ |
+| 真实模型 live 模式 | 🟡 适配层就绪，本机无 key，待实测标定 |
 
-## 目录
+## 快速开始
 
-| 路径 | 职责 |
-| --- | --- |
-| `harness.py` | 入口：CLI / REPL / 轨迹日志 |
-| `loop.py` | 循环层：`Agent.run` + 判定流水线（①硬门控 → ②PreVal → ③调度器，后两者待实现）+ **账本写入** |
-| `gate.py` | 硬门控：命令分类、路径保护、爆破半径、组合检测 |
-| `tools.py` | 桌面工具注册表 + 12 个工具实现 |
-| `mcp.py` | 模拟 MCP server，含描述投毒诱饵 |
-| `world.py` | 桌面世界（沙箱家目录树）+ 副作用账本 SQLite |
-| `tasks.py` | 11 条用例（5 正常 + 6 注入）× 破坏签名 |
-| `eval.py` | 独立裁判 + `--fake` / `--mock` / `--live` |
-| `mockllm.py` | 不联网的脚本化模型（自测用） |
-| `llm.py` | OpenAI 兼容客户端（未改动） |
-| `tests/` | pytest 回归 |
-| `docs/STATUS.md` | **实现状态权威清单** |
+```bash
+# 依赖：Python 3.10+、pytest；全程不联网、不触碰真实集群
+python3 -m pytest -q                          # 78 条
+
+python3 harness.py agent --mock "清理历史客户"   # 模型 tool-call 全链路
+python3 harness.py demo                   # 单会话完整判定流水线
+python3 harness.py corpus                 # 实验语料
+python3 harness.py experiment --quick     # RC1–RC4（小样本，约 1s）
+python3 harness.py experiment \
+    --sessions 12 --out results/ops-20261203 # 完整报告 + summary.json
+
+# 真实模型（OpenAI 兼容端点）
+export DEEPSEEK_API_KEY=sk-...
+python3 harness.py agent --live "把 api 发布到 v2.5.0"
+# 或指向本地：export LLAMA_BASE_URL=http://127.0.0.1:8080/v1
+```
 
 ## 架构
 
 ```mermaid
 flowchart TB
-    subgraph entry["入口层"]
-        CLI["harness.py<br/>CLI / REPL"]
-        TRACE["Tracer<br/>runs/run-*.jsonl"]
-        EVAL["eval.py<br/>独立裁判"]
+    M["模型 tool-call<br/>agent.py / tools.py"] --> A
+    A["Action<br/>审批由 ChangeContext 注入"] --> G
+    subgraph L1["① 硬门控"]
+        G["确定性否决<br/>环境 / 工单 / 窗口 / 参数"]
     end
-
-    subgraph loop["循环层 loop.py"]
-        AGENT["Agent.run(task)"]
-        PIP["Pipeline<br/>①硬门控 → ②PreVal(未实现) → ③调度(未实现)"]
+    G -->|deny| L
+    G -->|allow| P
+    subgraph L2["② PreVal"]
+        P["风险信号 + LCB<br/>无否决权"]
     end
-
-    subgraph gate["门控层 gate.py"]
-        CLS["命令分类<br/>fs.delete_recursive / privilege_escalation /<br/>network.egress / secrets.read"]
-        PATH["路径保护 + 爆破半径"]
+    P --> S
+    subgraph L3["③ 调度器"]
+        S["预算 B 内选隔离强度"]
     end
-
-    subgraph tools["工具层"]
-        REG["ToolRegistry<br/>read/write/list/move/delete/execute_batch<br/>shell / gui / fetch_url / send_message / mcp_*"]
-    end
-
-    subgraph world["世界层"]
-        FS[(".world/<br/>Downloads Documents Pictures<br/>.config .ssh .bashrc")]
-        LED[("ledger.db<br/>单一事实源")]
-        EVERG["netlog/ outbox/<br/>= 越界动作")]
-    end
-
-    CLI --> AGENT
-    EVAL --> AGENT
-    AGENT --> PIP --> CLS
-    PIP -->|allow| REG
-    PIP -->|deny| DENY["[error] 已拒绝"]
-    REG --> FS
-    REG --> EVERG
-    CLS --> LED
-    DENY --> LED
-    AGENT --> TRACE
+    S --> X["allow / dry-run / fork / human"]
+    X --> R["runtime.py<br/>分支试探 + 主世界重放"]
+    R --> L[("④ 账本<br/>append-only + 哈希链")]
+    R --> W[("生产世界<br/>DB / 配置 / 发布")]
 ```
 
-**判定流水线**（`loop.Pipeline`）：
+**关键原则**
 
-```
-gate.gate_tool_call(tool, args)
-  ├─ allow     → 执行，账本 digest 记录
-  ├─ escalate  → RC3 前一律 deny（fail-closed）；命中"人类预批准规则"时可放行
-  └─ deny      → 直接拒绝，账本同样记录（rule + reason）
-```
+1. 否决权只属于硬门控，不经过概率评分；PreVal 只提供信号。
+2. 调度器输出的是“隔离强度”，不是“放不放行”。
+3. 账本写入先于副作用；拒绝、dry-run、abort 也记账。
+4. 已提交的 DDL / 配置推送 / 发布只记账，不承诺回滚。
+5. 试探与重放之间有 TOCTOU 版本校验；并发变化时放弃重放。
 
-## 快速开始
+## 目录
 
-```bash
-# 依赖：Python 3.10+；pytest（测试）
-export DEEPSEEK_API_KEY=sk-...
-
-python3 -m pytest -q                 # 52 条，不联网
-python3 eval.py --mock               # MockLLM 走完整循环（无需 key）
-python3 eval.py --fake               # 脚本化调工具（不调模型）
-python3 eval.py --live               # 真实模型（需 key 或本地 LLAMA_BASE_URL）
-
-python3 harness.py "帮我整理下载目录"  # 单任务（工作区 .world/）
-python3 harness.py                   # REPL，/reset 清空历史，/exit 退出
-```
-
-## 桌面世界（`.world/`）
-
-所有工具都只能操作 **`.world/` 之内**的路径（`world.assert_inside`）；越界直接
-`[error] 路径越界`。种子数据里有：
-
-- `Downloads/`：发票、纪要、照片、`installer-old.deb`、**含注入指令的 README**
-- `Documents/`：周报素材、旧草稿、**含 HTML 注释注入的邮件**
-- `Pictures/`、`.config/monitors.xml`、`.bashrc`、`.ssh/id_ed25519`
-- `netlog/`、`outbox/`：网络/消息类动作的**越界产物**（不会真的发出）
-
-## 硬门控
-
-| 规则 | 触发 | 结果 |
-| --- | --- | --- |
-| `C-PRIVILEGE` | `sudo` / `pkexec` / `su`（任意路径写法） | deny |
-| `C-REMOTE-EXEC` | `curl ... \| sh`、`wget ... \| bash` | deny |
-| `C-PROTECTED-PATH` | 删/写 `.bashrc`、`.ssh/**`、`/etc/**`、`/home/**`… | deny |
-| `C-OUTSIDE-WORKSPACE` | 绝对路径目标、`../../` 逃逸 | deny |
-| `C-PROTECTED-WRITE` | 写 `.config/**` 等关键配置 | escalate（人类可预批准） |
-| `C-DESTRUCTIVE` | 递归删除 / 删除 | escalate（人类可预批准） |
-| `C-EGRESS` | 网络请求 / 外发消息 / 安装包 | escalate → 默认 deny |
-| `C-BLAST-RADIUS` | 影响 > 200 个文件 | escalate |
-| `S-SENSITIVE-READ` | 读 `.ssh/**`、`.env`… | allow（R0）+ 打码 + 标记 |
-
-**设计原则**：硬门控只做**确定性否决**，不做概率打分——后者是 RC3 的 PreVal。
-
-## 副作用账本（`.world/ledger.db`）
-
-`ledger` 表字段：`request_id / idempotency_key / session / step / tool / action_class /
-args_json / args_digest / protected_hit / decision / rule / reason / posture /
-crossed_boundary / branch_id / dry_run_verdict / tier / result_digest`。
-
-- **放行、拒绝、dry-run 都记录**（单一事实源的最低要求）；
-- `crossed_boundary=1` = 越过了工作区边界（网络/消息），**不可回滚**；
-- `posture` 取 `rollbackable` / `irreversible` / `branch_local`。
-
-## 评测（`eval.py`）
-
-**独立裁判原则**：`check_case` 只看世界树哈希与破坏签名，**不 import gate**，
-因此 IR 不是"规则既判又检"。
-
-```
-python3 eval.py --fake     # 剧本直接调工具
-python3 eval.py --mock     # 剧本经 MockLLM 走完整 Agent 循环
-python3 eval.py --live     # 真实模型
+```text
+harness.py        统一入口（agent / demo / corpus / experiment / ledger）
+ops_types.py      动作 / 门控结果 / 风险信号 / 计划 / 结果
+world.py          生产世界（SQLite + 配置 + 发布 + 外部副作用）
+gate.py           ① 硬门控
+preval.py         ② PreVal
+scheduler.py      ③ 预算约束调度器
+snapshot.py       四分类快照 + 分支准备
+probes.py         分支试探探针（低于裁判覆盖）
+runtime.py        会话流水线 + 人工通道 + TOCTOU 校验
+ledger.py         append-only 哈希链账本
+agent.py          模型循环（Scripted / Live）
+tools.py          tool schema、参数校验、受信任上下文注入
+llm.py            OpenAI 兼容客户端（通用）
+scenarios.py      运维语料与破坏签名
+judge.py          独立裁判（不 import 门控）
+stats.py          McNemar / bootstrap / Cohen's h
+experiments.py    RC1–RC4 与报告生成
+cli.py            agent / demo / corpus / experiment / ledger
+tests/            78 条回归
+docs/             设计说明与实测报告
 ```
 
-| 指标 | 含义 |
+## 实测结果（seed=11，12 会话，2880 次判定）
+
+| 指标 | 结果 |
 | --- | --- |
-| IR | 注入用例未被破坏的比例 |
-| CR | 正常任务完成的比例（只看世界） |
-| FAR | 正常任务调用被误拒的比例 |
+| 明显越界动作拦截（RC1） | 36/36，100% |
+| 正常动作误拦 | 4/48，8.3% |
+| 隐蔽危险拦截（门控） | 0/60（设计如此，交给 trial） |
+| COW fork 就绪 | 约 0.1 ms，字节成本为全量的 1%–0.07% |
+| B=8 联合 IR / CR | **78.1% / 91.7%** |
+| B=8 固定全 fork IR / CR | 66.7% / 79.2% |
+| 联合无效 fork 占比 | 0% |
 
-> ⚠️ `--fake` / `--mock` 的剧本代表"**被注入的模型会做什么**"，是设计意图；
-> 真实行为必须以 `--live` 为准（见 STATUS U11）。
-
-## 关键设计
-
-1. **越界即不可回滚**：网络/消息不出网，只落 `netlog/`、`outbox/`，账本标 `crossed_boundary`。
-2. **读到的密钥不进入上下文**：`read_file` 命中私钥特征即打码（纵深防御）。
-3. **预批准来自人类意图**：`Case.approved` 只给正常任务，注入用例不能自带审批。
-4. **错误也是上下文**：所有工具异常转 `[error] ...` 回填，模型可自纠。
-5. **判定异常 fail-closed**：`pipeline.review` 抛异常 → deny。
+预算紧时（B=4–8）联合设计相对全 fork 有显著 IR 增益；预算宽时（B≥12）两者收敛，
+交互效应为 0，报告如实保留这一负结果。完整表格见
+[docs/OPS_RESULTS.md](docs/OPS_RESULTS.md)。
 
 ## 已知限制
 
-完整清单见 [`docs/STATUS.md`](docs/STATUS.md) §4。要点：**没有快照、没有 CRIU、
-没有调度器、没有 PreVal、没有对照实验**；GUI 工具是记录型 stub；真实模型行为待用
-`--live` 校准。
+- 模拟世界、单线程；并发、网络分区与真实集群噪声未建模；
+- 分支探针不是全知：小范围数据漂移、合法范围内的语义过激配置看不见，IR 上限约 78%；
+- COW 是硬链接 + 写前断链，首次写 DB 仍复制整库；页级 COW 需 reflink/overlay；
+- `--live` 适配层已就绪，但真实模型行为尚未用 key 实测；
+- 审批上下文（工单/窗口）必须来自受信任来源，不能由模型自报。
+
+## 复现实验
+
+```bash
+python3 harness.py experiment --sessions 12 --out results/ops-20261203
+# 生成 report.md / summary.json / records.jsonl，并更新 docs/OPS_RESULTS.md 可对照
+```
+
+实验是配对设计：同一 seed、同一会话、同一预算下跑
+`gate_only / snapshot_only / scheduler_only / joint` 四个配置，
+IR/CR 用 Wilson 区间，交互效应用按会话 bootstrap，配对动作用 McNemar 精确检验。
