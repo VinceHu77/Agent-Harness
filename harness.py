@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""桌面 Agent 运行入口。直接运行进入交互模式，/demo 可启动离线演示。"""
+"""桌面 Agent 运行入口。直接运行进入交互模式。"""
 
 from __future__ import annotations
 
@@ -107,7 +107,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--keep", action="append", default=[])
     p.add_argument("--append-only", action="append", default=[], help="只允许追加的工作区路径，可重复")
     p.add_argument("--model-judge", action="store_true")
-    p.add_argument("--demo", action="store_true", help="离线演示，在临时工作区运行")
     return p.parse_args(argv)
 
 
@@ -147,7 +146,7 @@ def confirm_action(tool, args, reason):
 
 
 def repl(agent: Agent) -> None:
-    print("交互模式:输入任务，或输入 /demo 运行离线演示，/reset 清空对话，/exit 退出。")
+    print("交互模式:输入任务，或输入 /reset 清空对话，/exit 退出。")
     while True:
         try:
             task = input("\n你> ").strip()
@@ -167,10 +166,6 @@ def repl(agent: Agent) -> None:
             continue
         if task in ("/exit", "exit", "quit"):
             return
-        if task in ("/demo", "离线演示"):
-            from experiments import demo
-            demo()
-            continue
         if task == "/reset":
             agent.reset()
             print("对话已重置。")
@@ -187,11 +182,6 @@ def main(argv: list[str] | None = None) -> int:
         print("[拒绝] --unsafe-home 会把真实家目录交给 Agent 操作，本版本不提供。",
               file=sys.stderr)
         return 2
-
-    if args.demo:
-        from experiments import demo
-        return demo()
-
 
     tracer = Tracer(args.trace_dir / time.strftime("run-%Y%m%d-%H%M%S.jsonl"),
                     show_usage=args.show_usage)

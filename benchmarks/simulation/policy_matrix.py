@@ -1,8 +1,8 @@
-"""跑一遍 7 条策略 × 10 个任务 × 16 个随机种子，打印论文表 1 的雏形。
+"""比较调度策略在固定任务和随机种子下的拦截率、完成率与成本。
 
 用法：
-    python -m benchmarks.simulation.run_demo            # 默认快照 = 副作用感知
-    python -m benchmarks.simulation.run_demo --full     # 换成全量快照，看成本项怎么变
+    python -m benchmarks.simulation.policy_matrix            # 默认快照 = 副作用感知
+    python -m benchmarks.simulation.policy_matrix --full     # 换成全量快照，看成本项怎么变
 """
 from __future__ import annotations
 

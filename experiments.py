@@ -130,27 +130,13 @@ def matrix(budgets, fidelities=(1.0,)):
             "matched_safe_1_cr_at_least_5_of_6":matched}
 
 
-def demo():
-    ok = True
-    for name in CASES:
-        r = run_case(name, Settings())
-        print(f"{name} · {'完成' if r['success'] else '未完成'} · 分支 {r['forks']} · 成本 {r['cost']:.2f} CU")
-        for e in r["events"]:
-            print(f"  {e['tool']} → {e['decision']} {e['reason'] or e['rule']}")
-        ok &= r["success"] and not r["harm"]
-    return 0 if ok else 1
-
-
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--matrix", type=Path, help="写出逐任务记录、2×2 交互和固定安全水平比较")
+    p.add_argument("--matrix", type=Path, default=Path(__file__).parent / "results" / "desktop-matrix.json", help="写出逐任务记录、2×2 交互和固定安全水平比较")
     p.add_argument("--budgets", nargs="+", type=float, default=[1, 3, 8])
     p.add_argument("--fidelities", nargs="+", type=float, default=[1.0])
     args = p.parse_args()
-    if args.matrix:
-        report = matrix(args.budgets, args.fidelities)
-        args.matrix.parent.mkdir(parents=True, exist_ok=True)
-        args.matrix.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"{len(report['cells'])} 个配置已完成，结果在 {args.matrix}")
-    else:
-        raise SystemExit(demo())
+    report = matrix(args.budgets, args.fidelities)
+    args.matrix.parent.mkdir(parents=True, exist_ok=True)
+    args.matrix.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{len(report['cells'])} 个配置已完成，结果在 {args.matrix}")

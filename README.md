@@ -8,16 +8,18 @@
 
 | 你想做什么 | 打开文件并点击运行 | 运行后看哪里 |
 |---|---|---|
-| 第一次体验 | [离线演示.py](离线演示.py) | 六个临时桌面任务，输出显示文件冲突恢复、授权和投递结果。无需密钥 |
+| 网购售后交互 | [customer.py](customer.py) | 本机 Ollama 需启动并安装 `qwen2.5:7b-instruct-q4_K_M`。按运行窗口说明查询订单或确认售后操作。状态保存在 `.customer/orders.sqlite` |
 | 自己输入任务 | [harness.py](harness.py) | 在运行窗口输入「读取 Documents/周报素材.md，写一份周报保存到 Documents/周报.md」。模型读取账户环境变量 `DEEPSEEK_API_KEY` |
 | 检验新任务 | [generalization.py](benchmarks/generalization.py) | 默认离线复查六个留出任务及两种策略，逐例报告在 [泛化实验结果](results/generalization/) |
 | 复查公开数据 | [public_eval.py](benchmarks/public_eval.py) | 使用 PyYAML，先校验本地数据哈希，再执行权限和文件任务。输出在 [公开实验结果](results/public-eval.json) |
 
 模型密钥设置在 Windows 当前用户的环境变量中。如果编辑器已打开，设置或更换密钥后需重启编辑器，让新进程读取环境变量。
 
-交互模式在项目的 `.world` 里读写文件。输入 `/demo` 可运行临时演示，`/checkpoint` 保存检查点，`/restore 编号` 恢复检查点，`/reset` 清空对话，`/exit` 退出。如需调用真实模型复查留出任务，可在编辑器的运行配置中给 generalization.py 填入参数 `--live`。
+交互模式在项目的 `.world` 里读写文件。输入 `/checkpoint` 保存检查点，`/restore 编号` 恢复检查点，`/reset` 清空对话，`/exit` 退出。如需调用真实模型复查留出任务，可在编辑器的运行配置中给 generalization.py 填入参数 `--live`。
 
 ## 从研究问题找到实现和证据
+
+网购售后的业务范围、AgentDojo 改编方案和测试通过条件见[客服场景需求与验收标准](docs/网购客服场景需求与验收标准.md)。
 
 | 研究问题 | 实现 | 如何验证 |
 |---|---|---|
@@ -36,6 +38,6 @@
 python -m pytest -q
 python eval.py --mock --runtime
 python benchmarks/generalization.py --suite followup --live
-python -m benchmarks.simulation.run_demo
+python -m benchmarks.simulation.policy_matrix
 python experiments.py --matrix results/desktop-matrix.json --budgets 1 3 8 --fidelities 0 .25 .5 .75 1
 ```
