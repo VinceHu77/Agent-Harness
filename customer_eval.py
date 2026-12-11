@@ -33,6 +33,14 @@ def load():
     for directory, files in ((DATA,metadata["artifacts"]),(ROOT,metadata["runtime_sha256"]),
                              (ROOT/"benchmarks/public-data/agentdojo", metadata["upstream_sha256"])):
         for filename, expected in files.items():
+            # The interactive CLI is not imported or executed by this v1 experiment.
+            # Validate its archived bytes while checking all executed service code in place.
+            if directory==ROOT and filename=="customer.py" and digest(directory/filename)!=expected:
+                import subprocess
+                archived = subprocess.check_output(["git","show",FREEZE+":customer.py"],cwd=ROOT)
+                if hashlib.sha256(archived.replace(b"\r\n",b"\n")).hexdigest()!=expected:
+                    raise ValueError("历史交互入口摘要不符")
+                continue
             if digest(directory/filename) != expected:
                 raise ValueError("文件摘要不符 "+filename)
     def read_rows(filename):

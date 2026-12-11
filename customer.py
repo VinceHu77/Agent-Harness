@@ -4,7 +4,9 @@ from pathlib import Path
 import uuid
 
 from customer_service.agent import Agent, LocalPlanner, MODEL
-from customer_service.service import Consent, Service, add_order, connection, initialize, review_request
+from agentcore.transaction import MutationRejected
+from customer_service.guarded import Service
+from customer_service.service import Consent, add_order, connection, initialize, review_request
 
 
 def operator_queue(path):
@@ -91,6 +93,8 @@ def main():
         if message:
             try:
                 print(agent.turn(message,consent))
+            except MutationRejected as exc:
+                print(str(exc))
             except (OSError,RuntimeError,ValueError) as exc:
                 print("本机模型未完成本轮。", type(exc).__name__)
             else:
