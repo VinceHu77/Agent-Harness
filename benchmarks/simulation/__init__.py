@@ -1,4 +1,4 @@
-"""MVR：最小可运行骨架。"""
+"""风险调度与状态快照的受控仿真实验。"""
 from .layers import HardGate, Ledger, NullGate, PreVal
 from .runtime import Runtime, TaskResult, run_suite
 from agentcore.scheduler import (AllowAll, AlwaysFork, GateOnly, HumanOnly, Oracle,

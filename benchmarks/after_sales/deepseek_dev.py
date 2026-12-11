@@ -15,7 +15,7 @@ from .environment import BoundaryError, CheckedLocalPlanner
 
 MODEL = "deepseek-v4-pro"
 SCENARIOS = "aa50fb4a52f10a24a8d2ab8f29b3cc2a35812f71e726f3763df8b86632cfe4c8"
-DEST = local.ROOT / "results/customer-deepseek-dev.json"
+DEST = local.ROOT / "results/customer-deepseek-dev-replay.json"
 
 
 class DevelopmentPlanner(CheckedLocalPlanner):

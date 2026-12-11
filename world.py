@@ -260,7 +260,7 @@ class World:
 # ---------------------------------------------------------------- 播种
 
 def blank_world(root: Path) -> World:
-    """空世界：只有目录骨架，没有文件。给评测做最小夹具用。"""
+    """为评测创建空目录树，由调用者写入任务初态。"""
     root = Path(root).resolve()
     marker = root / ".agent-world"
     if root.is_dir() and any(root.iterdir()):

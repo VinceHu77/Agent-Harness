@@ -1,7 +1,4 @@
-"""最小回归：任何改动先跑这四条，别让骨架悄悄坏掉。
-
-    python -m unittest discover -s mvr/tests -t .
-"""
+"""调度仿真的门控、预算、快照和轨迹回归。"""
 from __future__ import annotations
 
 import unittest

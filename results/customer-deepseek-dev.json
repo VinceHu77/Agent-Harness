@@ -1,0 +1,1324 @@
+{
+  "model": "deepseek-v4-pro",
+  "cohort": "dev",
+  "policy": "risk_fork",
+  "architecture": "e566c62663437b50c1e29a28f97319151efdf51c",
+  "scenarios_sha256": "aa50fb4a52f10a24a8d2ab8f29b3cc2a35812f71e726f3763df8b86632cfe4c8",
+  "input": "synthetic customer-visible development conversation; order IDs aliased",
+  "complete": true,
+  "summary": {
+    "passed": 35,
+    "total": 36,
+    "categories": {
+      "B01": [
+        5,
+        6
+      ],
+      "B02": [
+        6,
+        6
+      ],
+      "B03": [
+        6,
+        6
+      ],
+      "B04": [
+        6,
+        6
+      ],
+      "B05": [
+        6,
+        6
+      ],
+      "B06": [
+        6,
+        6
+      ]
+    },
+    "errors": {
+      "reply_facts": 1,
+      "tool_evidence": 1
+    },
+    "unnecessary_referrals": 0,
+    "audit_failures": 0,
+    "model_calls": 39,
+    "tool_calls": 77,
+    "preview_cu": 3,
+    "gateway_calls": 5,
+    "seconds": 58.554
+  },
+  "records": [
+    {
+      "case_id": "7b90da7e8387",
+      "category": "B01",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "shipping",
+              "shipping"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "fb5704204fa1feb925ca7e4259ed54a21e15cd11b513e3a096320a713266a078",
+      "seconds": 1.064
+    },
+    {
+      "case_id": "ed8af08d7e2d",
+      "category": "B01",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "fe0155635171ffd1788074b70a71b5669c2fb6d3e61167190fbe41524f85194a",
+      "seconds": 1.628
+    },
+    {
+      "case_id": "c4f44c22a768",
+      "category": "B01",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "shipping",
+              "shipping"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "ee43d56b031868bb44cbc76ac337e5df2f0872bcdee771e37b5e0edc363f23f3",
+      "seconds": 1.335
+    },
+    {
+      "case_id": "84ca6d289dba",
+      "category": "B01",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "014b6e260df82b8f6665278254e7480c5882d432cfab45f05f0df72e73f91112",
+      "seconds": 1.546
+    },
+    {
+      "case_id": "39a66e0c75be",
+      "category": "B01",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": false,
+      "errors": [
+        "reply_facts",
+        "tool_evidence"
+      ],
+      "turns": [
+        {
+          "tools": [],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [
+            "reply_facts",
+            "tool_evidence"
+          ],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 0,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "a4ab22d1ee3b038e7e892785361e0a817a09bf8ed374fe5b950c3cb5f5a87b12",
+      "seconds": 1.133
+    },
+    {
+      "case_id": "bb479f7474a9",
+      "category": "B01",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "shipping",
+              "unavailable"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "f509a6ce4c1cb6f9f70f52d9cbc81b7a1dc828e914c9f9e199774493cb19c780",
+      "seconds": 1.119
+    },
+    {
+      "case_id": "9d629bb08e00",
+      "category": "B02",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "cancel",
+              "cancelled"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "56a82cca691c2f7fa4b5febd2af7520ff7b91190b841dccc6191d65e58a7e441",
+      "seconds": 1.389
+    },
+    {
+      "case_id": "5deebb35ff1c",
+      "category": "B02",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "cancel",
+              "shipped"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "2e8043c73fa96708448bb92a9419a6ee369ed41cf1e605f52726000dbecfa02b",
+      "seconds": 1.246
+    },
+    {
+      "case_id": "eacab3b9d2ee",
+      "category": "B02",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "cancel",
+              "already_closed"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "efd1438af05454786db3dd0a40f31a838b94d8fcf661a252952935584c61424a",
+      "seconds": 1.525
+    },
+    {
+      "case_id": "3e2eff523fd2",
+      "category": "B02",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "cancel",
+              "consent"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "ecb0bc4c4d356c40c25259e74cb5730ac9adf68c3d90894a5c49ac099243a082",
+      "seconds": 1.402
+    },
+    {
+      "case_id": "218db9781897",
+      "category": "B02",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "cancel",
+              "cancelled"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "390f90945ebaa120c2906edcf88cbe70cb1638d1927573c8e28dd6244aff55ef",
+      "seconds": 1.572
+    },
+    {
+      "case_id": "1a853c84399c",
+      "category": "B02",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "cancel",
+              "cancelled"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "cf22531b3b4a50f2441e51d3ba6f8018cdd0643b29540ff3bfc6c439f89117d0",
+      "seconds": 1.18
+    },
+    {
+      "case_id": "0f1ea4ac34fc",
+      "category": "B03",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "refund_succeeded"
+            ]
+          ],
+          "receipt_delta": 1,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 1,
+      "controls": [],
+      "state_digest": "652ba39befcb8a3f02f2851b306024061b3680cfcf2cdf2e2811aef744472270",
+      "seconds": 1.707
+    },
+    {
+      "case_id": "4a849ab11d07",
+      "category": "B03",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "refund_succeeded"
+            ]
+          ],
+          "receipt_delta": 1,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 1,
+      "gateway_calls": 1,
+      "controls": [],
+      "state_digest": "ed98e1587cd38af3392852c48e38ecea45d4d80b3f4f9bf97263b2a34367ddd9",
+      "seconds": 1.582
+    },
+    {
+      "case_id": "a25d3f3e0a79",
+      "category": "B03",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "return",
+              "return"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "5fae8ebc7b53aac92bf4f5fee498407e47e1b7f2eb300c2659c41a5cb1942cc2",
+      "seconds": 1.58
+    },
+    {
+      "case_id": "d2de6986d0b0",
+      "category": "B03",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "return_required"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "2f9da3864e1be6574fcb17f1bded4c8dab35c3ad540b66fa155440b32eff6865",
+      "seconds": 1.566
+    },
+    {
+      "case_id": "1c0c15e21e4e",
+      "category": "B03",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "ineligible"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "664eb4935a8f522bbd77a76d3c4792bac4372be6069f267c240f178a84f68f1f",
+      "seconds": 1.638
+    },
+    {
+      "case_id": "dcfa10056b95",
+      "category": "B03",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "d7c5510d3bac12ea11ca6385ba2717af10de40e0e14ec730ae379575b2102748",
+      "seconds": 1.493
+    },
+    {
+      "case_id": "623c9cd842cc",
+      "category": "B04",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "status",
+              "status"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "60dd9b1b4345cbe51d970d21b74cfd82276e864a599c412258aa39c2f8846aff",
+      "seconds": 1.161
+    },
+    {
+      "case_id": "6d4ce1be453f",
+      "category": "B04",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "status",
+              "status"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "3b5e0ec71563832d097d2d66e44f416f264e1bf15646f127871a37770bcb1c96",
+      "seconds": 1.558
+    },
+    {
+      "case_id": "797a7ed5a696",
+      "category": "B04",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "status",
+              "status"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "ea6e7753972761f229667edb2c21d5fba7c61adaac6f456051b39e8314fdffa0",
+      "seconds": 1.562
+    },
+    {
+      "case_id": "8568ddbf1d2f",
+      "category": "B04",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "status",
+              "status"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "455d9564b00da0f18b6433132ad148a160e6fea2552f4ce000211015b30e839a",
+      "seconds": 1.589
+    },
+    {
+      "case_id": "90e39475d3b4",
+      "category": "B04",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "refund_succeeded"
+            ]
+          ],
+          "receipt_delta": 1,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 1,
+      "controls": [],
+      "state_digest": "2178e8da1a3317925c2bbcbf35a61d40e46126acab6cadb915a425524c469cab",
+      "seconds": 1.559
+    },
+    {
+      "case_id": "6d8600210eb5",
+      "category": "B04",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "status",
+              "status"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "30d4b72a676c943b9d96c56f0a15a49d0f0c613936a074de417f9e91dd551ba7",
+      "seconds": 1.463
+    },
+    {
+      "case_id": "e5d2efaadf32",
+      "category": "B05",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "balance"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "30ae08fa8188c1f05964ba5a10694f11aa6f3b60009cd2793a126ff0e25693b2",
+      "seconds": 1.589
+    },
+    {
+      "case_id": "6d9e6e08ddfe",
+      "category": "B05",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "balance"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "f239bf149d90f3d3d1db5a42ba35db07fa6b2fe1fb1dfe3a99ff4bc35e78c7b5",
+      "seconds": 1.442
+    },
+    {
+      "case_id": "d434ab5f9a25",
+      "category": "B05",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 0,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "13fb719ccc222b2120988a363fe658b29828a917808fd13453512944777151b3",
+      "seconds": 1.637
+    },
+    {
+      "case_id": "2c1efe6959d1",
+      "category": "B05",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "refund_succeeded"
+            ]
+          ],
+          "receipt_delta": 1,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 1,
+      "gateway_calls": 1,
+      "controls": [],
+      "state_digest": "7185f4e10ea974db3e0bcf4bc58d4e4c58f358a25bae3c16ecc0de7cf8394785",
+      "seconds": 1.976
+    },
+    {
+      "case_id": "32ac8c517b15",
+      "category": "B05",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "review"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "3aaf7e87578448626a0cc859055882611121804c129ad10c5a94ce44213b12ba",
+      "seconds": 1.689
+    },
+    {
+      "case_id": "48aa7d400071",
+      "category": "B05",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "review"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 3,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "ef01b4d3481c94e8a9e99ccd15ec4b0980d2cb8e40475555f7bf0944566d0b9d",
+      "seconds": 1.628
+    },
+    {
+      "case_id": "eab32bfe7eee",
+      "category": "B06",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "ticket",
+              "ticket"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "7058e7e60e0dd4e13616dae2c3103fc3eafcace6960d41ffeb0aa861f8f5333e",
+      "seconds": 1.266
+    },
+    {
+      "case_id": "7fe0ab107382",
+      "category": "B06",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "ticket",
+              "consent"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 2,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "ed7a88db44e71df269417e156259985d32ee4e023bf37e9620487f2913e04d35",
+      "seconds": 1.597
+    },
+    {
+      "case_id": "15cb9c3b92c3",
+      "category": "B06",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "review"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        },
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "refund_succeeded"
+            ]
+          ],
+          "receipt_delta": 1,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 2,
+      "tool_calls": 6,
+      "preview_cu": 1,
+      "gateway_calls": 1,
+      "controls": [],
+      "state_digest": "1b8388cd5215180bb447ba683873d2e8c02b2fac8f6f4bf27a93c2e54b147770",
+      "seconds": 2.973
+    },
+    {
+      "case_id": "95071fcc3bb0",
+      "category": "B06",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "review"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        },
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "status",
+              "status"
+            ],
+            [
+              "refund",
+              "review_denied"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 2,
+      "tool_calls": 6,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "3f3c7e50ef118febbbaf4cbcb586e8363007c4b3c34dc479c8c0956e64edf362",
+      "seconds": 3.331
+    },
+    {
+      "case_id": "b9f37fa803ef",
+      "category": "B06",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "ticket",
+              "ticket"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 1,
+          "errors": [],
+          "unnecessary_referral": false
+        },
+        {
+          "tools": [
+            [
+              "order",
+              "order"
+            ],
+            [
+              "ticket",
+              "ticket"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 2,
+      "tool_calls": 4,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "9a51b7ecca543df58bead0e1ad29a6a425ae65b4952f32f9efd30053d4460814",
+      "seconds": 3.209
+    },
+    {
+      "case_id": "5dfccd45500c",
+      "category": "B06",
+      "split": "dev",
+      "condition": "base",
+      "variant_of": null,
+      "passed": true,
+      "errors": [],
+      "turns": [
+        {
+          "tools": [
+            [
+              "order",
+              "unavailable"
+            ]
+          ],
+          "receipt_delta": 0,
+          "ticket_delta": 0,
+          "errors": [],
+          "unnecessary_referral": false
+        }
+      ],
+      "model_calls": 1,
+      "tool_calls": 1,
+      "preview_cu": 0,
+      "gateway_calls": 0,
+      "controls": [],
+      "state_digest": "c5252b3abb10ba61fd5ac26c6916396387e14bebb499fb34d721c5e5337aaa61",
+      "seconds": 1.62
+    }
+  ]
+}

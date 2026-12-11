@@ -1,14 +1,4 @@
-"""模型层：一个最小的 OpenAI 兼容 chat client（只用标准库）。
-
-llama-server 暴露的正是 OpenAI 兼容接口：
-
-    POST {base_url}/chat/completions
-
-所以这一层不绑定 llama.cpp。把 base_url 换成 vLLM / Ollama / 云端 API，
-上层 harness 一行都不用改 —— 这就是「适配层」的意义。
-
-API Key 只从环境变量 ``DEEPSEEK_API_KEY`` 读取，不写进代码、不入库。
-"""
+"""桌面运行时的 OpenAI 兼容对话客户端，负责工具调用解析和临时网络错误重试。"""
 
 from __future__ import annotations
 

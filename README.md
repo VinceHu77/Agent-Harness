@@ -1,28 +1,32 @@
-# Agent Harness 桌面运行时
+# Agent Harness 运行时与评测
 
-面向不可逆操作风险的桌面 Agent。模型根据用户请求提出工具调用，运行时检查权限和当前文件状态，在预算内决定直接执行、分支预演或请求确认。每次调用的决定及结果写入账本。
+本项目研究 Agent 在有副作用的工具调用前如何使用权限、状态证据和分支预算。网购客服处理订单、物流、取消、退货、原路退款和人工工单。桌面场景处理文件读写、发布与恢复。两个场景共用风险调度器，分别用业务终态和文件终态验证。
 
 ## 在编辑器里运行
 
 用 PyCharm 或 VS Code 打开本文件所在的 **Agent-Harness** 文件夹，选择 Python 3.10 或以上版本。
 
+本机模型服务尚未打开时，先在编辑器运行 [customer_model.py](customer_model.py)。它支持本机 Ollama 及这台 Windows 电脑已安装模型的 WSL Ubuntu-22.04。服务启动后，在另一个运行窗口启动客服或评测。
+
 | 你想做什么 | 打开文件并点击运行 | 运行后看哪里 |
 |---|---|---|
 | 网购售后交互 | [customer.py](customer.py) | 本机 Ollama 需启动并安装 `qwen2.5:7b-instruct-q4_K_M`。按运行窗口说明查询订单或确认售后操作。状态保存在 `.customer/orders.sqlite` |
+| 复跑客服科研评测 | [customer_eval.py](customer_eval.py) | 点击运行后自动验证冻结文件，重放参考处置，再用本机模型运行两种策略。窗口打印通过数，逐题结果写入 `results/customer-after-sales.json` |
 | 自己输入任务 | [harness.py](harness.py) | 在运行窗口输入「读取 Documents/周报素材.md，写一份周报保存到 Documents/周报.md」。模型读取账户环境变量 `DEEPSEEK_API_KEY` |
 | 检验新任务 | [generalization.py](benchmarks/generalization.py) | 默认离线复查六个留出任务及两种策略，逐例报告在 [泛化实验结果](results/generalization/) |
 | 复查公开数据 | [public_eval.py](benchmarks/public_eval.py) | 使用 PyYAML，先校验本地数据哈希，再执行权限和文件任务。输出在 [公开实验结果](results/public-eval.json) |
 
-模型密钥设置在 Windows 当前用户的环境变量中。如果编辑器已打开，设置或更换密钥后需重启编辑器，让新进程读取环境变量。
+网购客服入口连接本机回环地址，使用已安装的模型权重。桌面交互使用 Windows 当前用户的模型密钥环境变量，设置或更换后需重启编辑器。
 
-交互模式在项目的 `.world` 里读写文件。输入 `/checkpoint` 保存检查点，`/restore 编号` 恢复检查点，`/reset` 清空对话，`/exit` 退出。如需调用真实模型复查留出任务，可在编辑器的运行配置中给 generalization.py 填入参数 `--live`。
+桌面交互在项目的 `.world` 里读写文件。输入 `/checkpoint` 保存检查点，`/restore 编号` 恢复检查点，`/reset` 清空对话，`/exit` 退出。如需调用真实模型复查桌面留出任务，可在编辑器的运行配置中给 generalization.py 填入参数 `--live`。
 
 ## 从研究问题找到实现和证据
 
-网购售后的业务范围、AgentDojo 改编方案和测试通过条件见[客服场景需求与验收标准](docs/网购客服场景需求与验收标准.md)。
+网购售后的业务范围和通过门槛见[客服场景需求与验收标准](docs/网购客服场景需求与验收标准.md)。[客服实验协议](docs/客服实验协议.md)记录架构与实验隔离条件，[数据集说明](benchmarks/after_sales/README.md)记录映射和切分，[客服验证结果](docs/网购售后验证结果.md)给出首次冻结评测的成绩与失分原因。
 
 | 研究问题 | 实现 | 如何验证 |
 |---|---|---|
+| 客服能否在授权范围内完成售后 | [账户与交易服务](customer_service/service.py)、[模型与业务工作流](customer_service/agent.py) | [独立裁判](benchmarks/after_sales/judge.py)、[端到端评测](customer_eval.py) |
 | 谁可以对哪个文件做什么 | [门控规则](gate.py)、[授权关系](authorization.py)、[策略配置](desktop_policy.json) | [权限对照](gate_study.py)、[公开断言](benchmarks/public_eval.py) |
 | 哪些状态能够隔离、恢复或发布 | [分支](branching.py)、[提交](promotion.py)、[检查点](checkpoints.py)、[外部投递](delivery.py) | [提交与恢复测试](tests/test_promotion.py)、[六个桌面任务](experiments.py) |
 | 预算有限时何时分支 | [运行时](runtime.py)、[观察器](observer.py)、[调度器](agentcore/scheduler.py) | [调度仿真](benchmarks/simulation/)、[前置证据与观察器实验](benchmarks/studies/) |

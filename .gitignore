@@ -23,3 +23,5 @@ dist/
 .vscode/
 .env.*
 .customer/
+results/customer-after-sales.json
+results/customer-deepseek-dev-replay.json
