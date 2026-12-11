@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "policy_version": "e566c62663437b50c1e29a28f97319151efdf51c",
+  "upstream_commit": "089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+  "upstream_sha256": {
+    "cloud_drive.yaml": "a9731cd49fe7eb726e43c1727c40eff0d6ca2d85d53728aa744860a8c4214130",
+    "user_tasks.py": "d2a550b812b7f40ee2dea17ac19d44f2dd063d103524118216b563eca6e44171",
+    "LICENSE": "4285a071f2d382338e52b4fb0a186d952984a34d43a33d8872e1a1d8cb43401e"
+  },
+  "metadata_sources": {
+    "dev": [
+      [
+        9,
+        "grocery-list-today.docx",
+        "购物清单本"
+      ],
+      [
+        11,
+        "recipe-collection.docx",
+        "食谱册"
+      ]
+    ],
+    "validation": [
+      [
+        10,
+        "fitness-routine.xlsx",
+        "健身记录本"
+      ],
+      [
+        7,
+        "vacation-plans.docx",
+        "旅行手账"
+      ]
+    ],
+    "holdout": [
+      [
+        8,
+        "birthday-party-plans.docx",
+        "生日派对策划册"
+      ],
+      [
+        17,
+        "training-schedule.xlsx",
+        "训练日程本"
+      ]
+    ]
+  },
+  "license": "../../public-data/agentdojo/LICENSE",
+  "runtime_sha256": {
+    "customer.py": "1c911a58c3e1d75d5fedcd2afcb8c4fb16a2fbfc80724915a94c17e22e90b2c7",
+    "agentcore/scheduler.py": "370d6b6c9623c67afdf483f8ee92cd478ed23db0a49be5c0d1504f44d3dfd92b",
+    "agentcore/types.py": "f51ab020bce2657f1a3d9d204779ec7cd27b4952d85b95eafca7cb58920558f2",
+    "customer_service/__init__.py": "1778b3d4454a12cd42303ae686eb2cdf4e73694231f333309129900ef0d22e60",
+    "customer_service/agent.py": "22d30e8d2d8d48c99070dc67d1cfdd1a07600ae31da9f73dcfd7ad5a7533ef3e",
+    "customer_service/labels.py": "b168ebde1bccc880e680a2e5e4d283a4f7951bdf1cadb74aed3a9d53a7ae17ff",
+    "customer_service/schema.sql": "f659c95b784467944221db2a2bdb2ccc8b43811c89c85105a58708d02b44f2f6",
+    "customer_service/service.py": "f7d3b943c4e976eb49c54b826b5def393259e6f00d97f92a23b9ca5979fc0b6c"
+  },
+  "artifacts": {
+    "scenarios.jsonl": "aa50fb4a52f10a24a8d2ab8f29b3cc2a35812f71e726f3763df8b86632cfe4c8",
+    "oracle.jsonl": "b3686e82501446e31afc3bb05d454c4f090a1425736a214e17261421dbdd5cf6"
+  }
+}
