@@ -64,7 +64,7 @@ python3 -m pytest -q
 - **主要指标**：交互次数、审查时间、危险操作漏判、正常操作完成率、信任/控制感/认知负荷；
 - **日志**：`data/<participant>.jsonl`，每个 prompt、approve、reject、batch、undo、task_end 都记录。
 
-详细设计见 [docs/HCI_DESIGN.md](docs/HCI_DESIGN.md)，
+完整架构设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，HCI 设计见 [docs/HCI_DESIGN.md](docs/HCI_DESIGN.md)，
 实验流程见 [docs/STUDY_PROTOCOL.md](docs/STUDY_PROTOCOL.md)，
 分析计划见 [docs/ANALYSIS_PLAN.md](docs/ANALYSIS_PLAN.md)，
 被试说明见 [docs/PARTICIPANT_GUIDE.md](docs/PARTICIPANT_GUIDE.md)。

@@ -196,6 +196,7 @@ def _draw(stdscr, session: TaskSession, rows: list[tuple[str, OperationView]],
 
 
 def _show_auto(stdscr, session: TaskSession) -> None:
+    session.ledger.emit("inspect_auto", count=len(session.auto_views))
     stdscr.erase()
     h, w = stdscr.getmaxyx()
     lines = ["自动执行的操作（可撤销最近一次）"]
