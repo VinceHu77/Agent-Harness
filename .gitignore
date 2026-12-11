@@ -18,3 +18,7 @@ htmlcov/
 runs/
 results/
 *.jsonl
+
+# paper build artifacts
+.build/
+paper/

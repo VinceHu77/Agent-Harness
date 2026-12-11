@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 import time
@@ -92,8 +93,6 @@ def _demo(args: argparse.Namespace) -> int:
 
 
 def _agent(args: argparse.Namespace) -> int:
-    import os
-
     if not args.mock and not args.live:
         print("[error] 请选择 --mock（离线脚本模型）或 --live（真实模型）。",
               file=sys.stderr)
@@ -101,6 +100,7 @@ def _agent(args: argparse.Namespace) -> int:
     if args.live:
         base = args.base_url or os.environ.get(
             "LLAMA_BASE_URL", "https://api.deepseek.com")
+        print(f"模型端点：{base}｜模型：{args.model}")
         if "deepseek.com" in base and not os.environ.get("DEEPSEEK_API_KEY"):
             print("[error] 未配置模型：请 export DEEPSEEK_API_KEY=... "
                   "或设置 LLAMA_BASE_URL 指向本地 OpenAI 兼容服务。",
@@ -109,6 +109,7 @@ def _agent(args: argparse.Namespace) -> int:
         model = build_live_model(base, args.model,
                                  temperature=args.temperature)
     else:
+        print(f"脚本模型（离线）｜任务：{args.task}")
         plan, final = mock_plan(args.task)
         model = ScriptedModel(plan, final=final)
 
@@ -129,6 +130,10 @@ def _agent(args: argparse.Namespace) -> int:
         elif event["kind"] == "response":
             for call in event.get("tool_calls") or []:
                 print(f"  → {call['name']}({call['arguments']})")
+            usage = event.get("usage") or {}
+            if usage.get("prompt_tokens") is not None:
+                print(f"     tokens prompt={usage.get('prompt_tokens')} "
+                      f"completion={usage.get('completion_tokens', 0)}")
             if event.get("content"):
                 print(f"  · {event['content']}")
         elif event["kind"] == "tool":
@@ -162,6 +167,10 @@ def _agent(args: argparse.Namespace) -> int:
                          max_steps=args.max_steps, on_event=emit)
         result = agent.run(args.task)
         print(f"\n最终答复：{result.final_text}")
+        if result.stopped_reason == "model_error":
+            print("[error] 模型调用失败；请检查 API key、base url 与 model 名称。",
+                  file=sys.stderr)
+            return 4
         print(f"轮数 {result.turns}，工具调用 {result.tool_calls}，"
               f"提交 {result.committed}，门控拒绝 {result.denied}，"
               f"预算 {session.budget.spent:.2f}/{session.budget.total:.2f}")
@@ -268,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--mock", action="store_true", help="使用离线脚本模型")
     group.add_argument("--live", action="store_true", help="调用真实 OpenAI 兼容模型")
     agent.add_argument("--base-url", default="")
-    agent.add_argument("--model", default="deepseek-flash")
+    agent.add_argument("--model",
+                       default=os.environ.get("LLAMA_MODEL", "deepseek-chat"))
     agent.add_argument("--temperature", type=float, default=0.0)
     agent.add_argument("--max-steps", type=int, default=10)
     agent.add_argument("--budget", type=float, default=8.0)

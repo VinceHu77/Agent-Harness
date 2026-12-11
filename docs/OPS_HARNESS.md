@@ -14,7 +14,7 @@
 ```bash
 cd /home/vince/Agent-Harness
 
-python3 -m pytest -q                         # 78 条
+python3 -m pytest -q                         # 79 条
 python3 harness.py agent --mock "清理历史客户"   # 模型 tool-call 全链路
 python3 harness.py demo                  # 单会话完整流水线
 python3 harness.py corpus                # 语料构成
@@ -351,7 +351,7 @@ judge.py          独立裁判（不 import 门控）
 stats.py          McNemar / bootstrap / Cohen's h
 experiments.py    RC1–RC4 与报告生成
 cli.py            agent / demo / corpus / experiment / ledger
-tests/            78 条回归
+tests/            79 条回归
 docs/OPS_RESULTS.md  自动生成的实验报告
 ```
 

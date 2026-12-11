@@ -131,7 +131,7 @@ class _LiveAdapter:
 
 def build_live_model(base_url: str, model: str, *, temperature: float = 0.0,
                      max_tokens: int = 4096) -> Model:
-    """延迟 import 包内的 llm.py，避免离线演示也被它拖住。"""
+    """延迟 import 根目录的 llm.py，避免离线演示也被它拖住。"""
 
     from llm import ChatClient  # type: ignore[import-not-found]
     return _LiveAdapter(ChatClient(base_url, model, temperature=temperature,
