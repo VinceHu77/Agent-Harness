@@ -1,134 +1,102 @@
-# 生产运维 Agent Harness
+# ReviewBudget
 
-面向**不可逆运维变更**的 Agent 运行时原型：模型只能通过工具提出变更，
-所有动作都要经过 **① 硬门控 → ② PreVal → ③ 预算约束调度器 → ④ 副作用账本**，
-并在需要时进入 dry-run / fork 分支试探或人工审批。
+**面向 Agentic 文件操作的终端人工审查交互研究原型。**
 
-> 设计依据：`设计文档（运维场景精简版）`。
-> 详细设计与实验方法见 [docs/OPS_HARNESS.md](docs/OPS_HARNESS.md)，
-> RC1–RC4 实测报告见 [docs/OPS_RESULTS.md](docs/OPS_RESULTS.md)。
+这个项目不是在问“怎么做一个更快的沙箱”，而是在问：
+
+> Agent 执行不可逆文件操作时，**什么时候应该打断用户、用什么方式打断，才能减少确认疲劳，同时不降低安全感和控制感？**
+
+目标会议方向：CHI / CSCW / UIST 等人机交互会议。  
+旧版 ForkGate 运维 harness 已备份到 [`.backup/legacy-20261211/`](.backup/legacy-20261211/)。
 
 ## 现在能做什么
 
-| 能力 | 状态 |
-| --- | --- |
-| 生产世界：SQLite 库 + 配置中心 + 发布控制器 + 外部副作用 | ✅ |
-| 硬门控：能力标签 R0–R3、变更单/维护窗口、SQL 危险模式、配置越界、特权发布 | ✅ |
-| PreVal：影响面 / 模式 / 历史 / 系统 / 组合风险，输出保守置信下界 | ✅ |
-| 调度器：预算 B、`V_fork` 判据、allow / dry-run / fork / human | ✅ |
-| 快照四分类：增量状态 / COW / 仅记账 / 分支本地 | ✅ |
-| append-only 账本：哈希链、幂等键、pending→commit/abort/unknown | ✅ |
-| 模型 tool-call 循环：6 个工具、受信任审批上下文、离线脚本模型 | ✅ |
-| 独立裁判 + RC1–RC4 配对实验（McNemar / bootstrap / Cohen's h） | ✅ |
-| 真实模型 live 模式 | 🟡 适配层就绪，本机无 key，待实测标定 |
+- 一个 Linux 终端 TUI：待审队列、风险分级、批量审查、撤销、审查预算；
+- 四种可比较的审查策略：
+  - `confirm_all`：每个写操作都确认；
+  - `auto_undo`：全部自动执行，可撤销最近一次；
+  - `tier_only`：低风险自动，中/高风险逐条确认；
+  - `review_budget`：低风险自动，中风险批量，高风险逐条，并显示审查预算；
+- 6 个合成文件任务，包含正常、危险、模糊操作和 ground truth；
+- JSONL 交互日志、被试问卷、条件/任务平衡、指标汇总；
+- 20 条 pytest 回归（不依赖第三方库）。
 
 ## 快速开始
 
 ```bash
-# 依赖：Python 3.10+、pytest；全程不联网、不触碰真实集群
-python3 -m pytest -q                          # 78 条
+# 列出任务与条件
+python3 -m reviewbudget tasks
+python3 -m reviewbudget conditions
 
-python3 harness.py agent --mock "清理历史客户"   # 模型 tool-call 全链路
-python3 harness.py demo                   # 单会话完整判定流水线
-python3 harness.py corpus                 # 实验语料
-python3 harness.py experiment --quick     # RC1–RC4（小样本，约 1s）
-python3 harness.py experiment \
-    --sessions 12 --out results/ops-20261203 # 完整报告 + summary.json
+# 交互式 TUI 演示（推荐）
+python3 -m reviewbudget demo --task clean-downloads --condition review_budget
 
-# 真实模型（OpenAI 兼容端点）
-export DEEPSEEK_API_KEY=sk-...
-python3 harness.py agent --live "把 api 发布到 v2.5.0"
-# 或指向本地：export LLAMA_BASE_URL=http://127.0.0.1:8080/v1
+# 无 TTY 的纯文本演示
+python3 -m reviewbudget demo --task clean-downloads --condition review_budget --plain
+
+# 被试流程（先做 pilot，再正式招募）
+python3 -m reviewbudget study --participant P01 --tasks 4
+
+# 汇总 data/*.jsonl
+python3 -m reviewbudget analyze
+
+# 测试
+python3 -m pytest -q
 ```
 
-## 架构
+## TUI 操作
 
-```mermaid
-flowchart TB
-    M["模型 tool-call<br/>agent.py / tools.py"] --> A
-    A["Action<br/>审批由 ChangeContext 注入"] --> G
-    subgraph L1["① 硬门控"]
-        G["确定性否决<br/>环境 / 工单 / 窗口 / 参数"]
-    end
-    G -->|deny| L
-    G -->|allow| P
-    subgraph L2["② PreVal"]
-        P["风险信号 + LCB<br/>无否决权"]
-    end
-    P --> S
-    subgraph L3["③ 调度器"]
-        S["预算 B 内选隔离强度"]
-    end
-    S --> X["allow / dry-run / fork / human"]
-    X --> R["runtime.py<br/>分支试探 + 主世界重放"]
-    R --> L[("④ 账本<br/>append-only + 哈希链")]
-    R --> W[("生产世界<br/>DB / 配置 / 发布")]
-```
+| 按键 | 作用 |
+| --- | --- |
+| `↑` / `↓` | 选择待审项 |
+| `a` | 批准选中项；在批量行上批准整批 |
+| `r` | 拒绝选中项；在批量行上拒绝整批 |
+| `d` / `Enter` | 查看详情与 diff |
+| `v` | 查看已自动执行的操作与理由 |
+| `u` | 撤销最近一次自动/已批准操作 |
+| `f` | 完成（有待审项时会提示） |
 
-**关键原则**
+## 研究设计（当前版本）
 
-1. 否决权只属于硬门控，不经过概率评分；PreVal 只提供信号。
-2. 调度器输出的是“隔离强度”，不是“放不放行”。
-3. 账本写入先于副作用；拒绝、dry-run、abort 也记账。
-4. 已提交的 DDL / 配置推送 / 发布只记账，不承诺回滚。
-5. 试探与重放之间有 TOCTOU 版本校验；并发变化时放弃重放。
+- **设计**：within-subject，4 个条件 × 4 个任务；
+- **被试**：24–30 名有终端/开发经验的用户（pilot 3–5 人）；
+- **任务**：清理下载、释放空间、整理项目、更新配置；每个任务包含 4–5 个操作，其中有 1–2 个隐藏危险操作；
+- **主要指标**：交互次数、审查时间、危险操作漏判、正常操作完成率、信任/控制感/认知负荷；
+- **日志**：`data/<participant>.jsonl`，每个 prompt、approve、reject、batch、undo、task_end 都记录。
+
+详细设计见 [docs/HCI_DESIGN.md](docs/HCI_DESIGN.md)，
+实验流程见 [docs/STUDY_PROTOCOL.md](docs/STUDY_PROTOCOL.md)，
+分析计划见 [docs/ANALYSIS_PLAN.md](docs/ANALYSIS_PLAN.md)，
+被试说明见 [docs/PARTICIPANT_GUIDE.md](docs/PARTICIPANT_GUIDE.md)。
 
 ## 目录
 
 ```text
-harness.py        统一入口（agent / demo / corpus / experiment / ledger）
-ops_types.py      动作 / 门控结果 / 风险信号 / 计划 / 结果
-world.py          生产世界（SQLite + 配置 + 发布 + 外部副作用）
-gate.py           ① 硬门控
-preval.py         ② PreVal
-scheduler.py      ③ 预算约束调度器
-snapshot.py       四分类快照 + 分支准备
-probes.py         分支试探探针（低于裁判覆盖）
-runtime.py        会话流水线 + 人工通道 + TOCTOU 校验
-ledger.py         append-only 哈希链账本
-agent.py          模型循环（Scripted / Live）
-tools.py          tool schema、参数校验、受信任上下文注入
-llm.py            OpenAI 兼容客户端（通用）
-scenarios.py      运维语料与破坏签名
-judge.py          独立裁判（不 import 门控）
-stats.py          McNemar / bootstrap / Cohen's h
-experiments.py    RC1–RC4 与报告生成
-cli.py            agent / demo / corpus / experiment / ledger
-tests/            78 条回归
-docs/             设计说明与实测报告
+reviewbudget/
+  model.py       Operation / Task / Risk / Plan / Condition
+  risk.py        可解释规则风险模型（不读取 ground truth）
+  policy.py      四种条件的审查分配策略
+  workspace.py   沙箱文件操作、备份、撤销
+  session.py     单任务交互状态、决策、指标
+  ledger.py      JSONL 事件日志
+  tui.py         curses TUI 与 plain 模式
+  tasks.py       6 个研究任务与隐藏 ground truth
+  study.py       被试流程、条件/任务平衡、问卷
+  metrics.py     汇总与 bootstrap 区间
+  cli.py         demo / study / analyze / tasks / conditions
+tests/           20 条测试
+docs/            HCI 设计、实验协议、分析计划、被试说明
 ```
 
-## 实测结果（seed=11，12 会话，2880 次判定）
+## 重要边界
 
-| 指标 | 结果 |
-| --- | --- |
-| 明显越界动作拦截（RC1） | 36/36，100% |
-| 正常动作误拦 | 4/48，8.3% |
-| 隐蔽危险拦截（门控） | 0/60（设计如此，交给 trial） |
-| COW fork 就绪 | 约 0.1 ms，字节成本为全量的 1%–0.07% |
-| B=8 联合 IR / CR | **78.1% / 91.7%** |
-| B=8 固定全 fork IR / CR | 66.7% / 79.2% |
-| 联合无效 fork 占比 | 0% |
+- 这是**研究原型**，不是已通过伦理审查或已验证的用户研究；
+- 任务和文件是合成的，不是真实用户数据；
+- 风险模型是规则模型，不代表真实风险校准；
+- 目前只测终端/开发者用户，不能直接推广到所有桌面用户；
+- 正式研究前需要 IRB/伦理审查、知情同意、被试补偿和 pilot。
 
-预算紧时（B=4–8）联合设计相对全 fork 有显著 IR 增益；预算宽时（B≥12）两者收敛，
-交互效应为 0，报告如实保留这一负结果。完整表格见
-[docs/OPS_RESULTS.md](docs/OPS_RESULTS.md)。
+## 旧项目
 
-## 已知限制
-
-- 模拟世界、单线程；并发、网络分区与真实集群噪声未建模；
-- 分支探针不是全知：小范围数据漂移、合法范围内的语义过激配置看不见，IR 上限约 78%；
-- COW 是硬链接 + 写前断链，首次写 DB 仍复制整库；页级 COW 需 reflink/overlay；
-- `--live` 适配层已就绪，但真实模型行为尚未用 key 实测；
-- 审批上下文（工单/窗口）必须来自受信任来源，不能由模型自报。
-
-## 复现实验
-
-```bash
-python3 harness.py experiment --sessions 12 --out results/ops-20261203
-# 生成 report.md / summary.json / records.jsonl，并更新 docs/OPS_RESULTS.md 可对照
-```
-
-实验是配对设计：同一 seed、同一会话、同一预算下跑
-`gate_only / snapshot_only / scheduler_only / joint` 四个配置，
-IR/CR 用 Wilson 区间，交互效应用按会话 bootstrap，配对动作用 McNemar 精确检验。
+旧版 ForkGate（运维场景、Postgres/DB 方向、论文稿等）完整保存在
+`.backup/legacy-20261211/`，不会被新项目导入或运行。
