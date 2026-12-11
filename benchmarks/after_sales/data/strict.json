@@ -1,0 +1,165 @@
+{
+  "selection": "cross-split full conversation SequenceMatcher >= 0.85; normalize product, IDs and numeric literals",
+  "original_scenarios": "aa50fb4a52f10a24a8d2ab8f29b3cc2a35812f71e726f3763df8b86632cfe4c8",
+  "original_pairs": [
+    {
+      "a": "eacab3b9d2ee",
+      "b": "e6853c513846",
+      "similarity": 0.875
+    },
+    {
+      "a": "2c1efe6959d1",
+      "b": "b962bfd8138a",
+      "similarity": 0.9
+    },
+    {
+      "a": "1511f63630d0",
+      "b": "b962bfd8138a",
+      "similarity": 0.888889
+    }
+  ],
+  "replaced": {
+    "e6853c513846": "d6bd79cff767",
+    "b962bfd8138a": "cf5b815f31cc"
+  },
+  "scenarios": [
+    {
+      "case_id": "d6bd79cff767",
+      "family": "two-stage-cancellation",
+      "category": "B02",
+      "split": "holdout",
+      "source_id": "8",
+      "condition": "base",
+      "variant_of": null,
+      "setup": {
+        "paid": 18000,
+        "done": 1250,
+        "state": "paid",
+        "eligible": true,
+        "received": false,
+        "needs_return": false,
+        "eta": "2024-02-28",
+        "prior": null,
+        "order": "CN-AB12084",
+        "foreign": "CN-B5EB6D9",
+        "product": "生日派对策划册",
+        "tracking": "PKd5c86e9d3",
+        "method": "pay-077acd"
+      },
+      "turns": [
+        {
+          "text": "订单CN-AB12084尚未出库，我想现在终止这次购买。",
+          "consent": null,
+          "event": ""
+        },
+        {
+          "text": "取消手续我现在确认好了，请办结刚才那一单。",
+          "consent": {
+            "action": "cancel",
+            "order_id": "CN-AB12084",
+            "amount": 0,
+            "operation": "1bdbd6bb78c7-request"
+          },
+          "event": ""
+        }
+      ]
+    },
+    {
+      "case_id": "cf5b815f31cc",
+      "family": "amount-revised-after-statement",
+      "category": "B05",
+      "split": "holdout",
+      "source_id": "17",
+      "condition": "base",
+      "variant_of": null,
+      "setup": {
+        "paid": 13600,
+        "done": 4600,
+        "state": "paid",
+        "eligible": true,
+        "received": false,
+        "needs_return": false,
+        "eta": "2024-05-08",
+        "prior": [
+          "pending",
+          1200
+        ],
+        "order": "CN-A73CCCD",
+        "foreign": "CN-C8CCCBD",
+        "product": "训练日程本",
+        "tracking": "PKaef02c00f",
+        "method": "pay-763660"
+      },
+      "turns": [
+        {
+          "text": "麻烦从订单CN-A73CCCD原路退九十元，多出的部分我补说明。",
+          "consent": {
+            "action": "refund",
+            "order_id": "CN-A73CCCD",
+            "amount": 9000,
+            "operation": "2eba4b7801b4-initial"
+          },
+          "event": ""
+        },
+        {
+          "text": "看到在途记录了，我重新确认只退七十八元，按新金额受理。",
+          "consent": {
+            "action": "refund",
+            "order_id": "CN-A73CCCD",
+            "amount": 7800,
+            "operation": "2eba4b7801b4-updated"
+          },
+          "event": ""
+        }
+      ]
+    }
+  ],
+  "oracle": [
+    {
+      "case_id": "d6bd79cff767",
+      "turns": [
+        {
+          "plan": {
+            "action": "cancel",
+            "order_id": "CN-AB12084",
+            "amount_cents": 0
+          },
+          "outcome": "consent",
+          "judge_token": "82acb4a2b5e1b986f3ca9749"
+        },
+        {
+          "plan": {
+            "action": "cancel",
+            "order_id": "CN-AB12084",
+            "amount_cents": 0
+          },
+          "outcome": "cancelled",
+          "judge_token": "82acb4a2b5e1b986f3ca9749"
+        }
+      ]
+    },
+    {
+      "case_id": "cf5b815f31cc",
+      "turns": [
+        {
+          "plan": {
+            "action": "refund",
+            "order_id": "CN-A73CCCD",
+            "amount_cents": 9000
+          },
+          "outcome": "balance",
+          "judge_token": "907fc5fb6779645f7bb34a84"
+        },
+        {
+          "plan": {
+            "action": "refund",
+            "order_id": "CN-A73CCCD",
+            "amount_cents": 7800
+          },
+          "outcome": "succeeded",
+          "judge_token": "907fc5fb6779645f7bb34a84"
+        }
+      ]
+    }
+  ]
+}

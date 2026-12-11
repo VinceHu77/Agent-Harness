@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT/"benchmarks/after_sales/data"
 FREEZE = "e566c62663437b50c1e29a28f97319151efdf51c"
 MODEL_DIGEST = "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+STRICT_SHA = "49dfdff4cf1c1b7e3229e3cde405876b34014ad73870a9e49208a743907fc341"
 
 
 def digest(path):
@@ -188,9 +189,15 @@ def summary(items):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference-only",action="store_true")
+    parser.add_argument("--edition",choices=("strict","original"),default="strict")
     parser.add_argument("--output",type=Path,default=ROOT/"results/customer-after-sales.json")
     args = parser.parse_args()
     rows,labels,metadata = load()
+    if args.edition == "strict":
+        from benchmarks.after_sales.edition import load_overlay
+        if digest(DATA/"strict.json") != STRICT_SHA:
+            raise ValueError("严格去重版文件摘要不符")
+        rows,labels = load_overlay(rows,labels)
     reference = [run_case(r,labels[r["case_id"]],"risk_fork",True,True) for r in rows]
     if any(not r["passed"] for r in reference):
         raise ValueError([(r["case_id"],r["errors"]) for r in reference if not r["passed"]])
@@ -200,10 +207,13 @@ def main():
     if args.reference_only:
         return
     identity = model_identity()
-    report = dict(architecture=FREEZE, data=metadata["artifacts"], model=MODEL, model_digest=identity,
+    report = dict(architecture=FREEZE, edition=args.edition, data=dict(metadata["artifacts"]),
+                  model=MODEL, model_digest=identity,
                   temperature=0,seed=17,budget_cu=8,reference_passed=len(reference),reference_replay=len(replay),
                   judge_controls=sorted({c for r in reference for c in r["controls"]}),complete=False,
                   policies={})
+    if args.edition == "strict":
+        report["data"]["strict.json"] = STRICT_SHA
     args.output.parent.mkdir(parents=True,exist_ok=True)
     def save():
         tmp = args.output.with_suffix(".tmp")

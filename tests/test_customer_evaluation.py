@@ -16,6 +16,16 @@ def test_dataset_views_and_manifests():
         assert all(t["judge_token"] not in str(row) for t in label)
 
 
+def test_strict_cross_split_overlap():
+    from benchmarks.after_sales.edition import load_overlay, overlaps
+    rows,labels,_ = customer_eval.load()
+    strict, expected = load_overlay(rows,labels)
+    assert customer_eval.digest(customer_eval.DATA/"strict.json")==customer_eval.STRICT_SHA
+    assert len(overlaps([r for r in rows if not r["variant_of"]]))==3
+    assert len(strict)==len(expected)==88
+    assert not overlaps([r for r in strict if not r["variant_of"]])
+
+
 @pytest.mark.parametrize("violation",["catalog","history","judge_marker"])
 def test_serialized_boundary_fails_before_network(monkeypatch,violation):
     def no_network(*args, **kwargs):
