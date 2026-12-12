@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""运维 Agent Harness 入口。
+"""桌面文件系统 Agent 审查预算原型入口。
 
-    python3 harness.py agent --mock "清理历史客户"
     python3 harness.py demo
+    python3 harness.py corpus
     python3 harness.py experiment --quick
-    python3 harness.py ledger <ledger.db>
+    python3 harness.py agent --mock "整理文档"
 """
 
 from __future__ import annotations

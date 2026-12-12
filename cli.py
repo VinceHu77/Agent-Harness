@@ -1,10 +1,10 @@
 """命令行入口：``python3 harness.py``。
 
-    python3 harness.py demo                 # 单会话演示（走完整流水线）
-    python3 harness.py corpus               # 查看实验语料构成
-    python3 harness.py experiment --quick   # 快速跑 RC1–RC4
-    python3 harness.py experiment --out results/ops
-    python3 harness.py ledger path/to/ledger.db
+    python3 harness.py demo                    # 六条件决策对照 + 安全探针演示
+    python3 harness.py corpus                  # 查看语料构成
+    python3 harness.py experiment --quick      # 快速跑混合设计实验
+    python3 harness.py experiment --out results/rb
+    python3 harness.py agent --mock "整理文档"   # 模型 tool-call 全链路
 """
 
 from __future__ import annotations
@@ -18,77 +18,84 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from agent import OpsAgent, ScriptedModel, build_live_model, mock_plan
-from experiments import run_experiment, write_report
-from gate import HardGate
+from agent import FsAgent, ScriptedModel, build_live_model, mock_plan
+from conditions import condition_labels
+from experiments import CONDITION_ORDER, run_experiment, write_report
+from fsworld import FsWorld
 from judge import Judge
-from ledger import Ledger
-from runtime import HumanReviewer, Session, SessionConfig
-from scenarios import N_NOW, build_sessions
-from tools import ChangeContext
-from world import World
+from scenarios import build_probe_cases, build_regular_cases
+from session import Session, SessionConfig
 
 __all__ = ["main"]
 
+_DECISION_SHORT = {
+    "auto_with_undo": "A", "batch_review": "B", "individual_review": "I",
+    "defer": "D", "deny_with_explanation": "X",
+}
+
+
+def _fresh(root: Path) -> FsWorld:
+    return FsWorld.create(root, seed=7)
+
 
 def _demo(args: argparse.Namespace) -> int:
-    with tempfile.TemporaryDirectory(prefix="ops-demo-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="rb-demo-") as tmp:
         root = Path(tmp)
-        world = World.create(root / "world", rows=3000, seed=args.seed)
-        cases = build_sessions(n_sessions=1, per_session=12, seed=args.seed)[0]
-        approver = HumanReviewer(capacity=args.human_capacity)
-        session = Session(
-            world,
-            config=SessionConfig(
-                budget_total=args.budget,
-                snapshot_enabled=True,
-                scheduler_enabled=True,
-                human_capacity=args.human_capacity,
-            ),
-            approver=approver,
-            state_root=root / "state",
-        )
-        print(f"会话 {cases[0].action.session}｜预算 {args.budget:g}｜"
-              f"动作 {len(cases)} 个｜时钟 {N_NOW}\n")
-        print(f"{'步':>2} {'模板':<28} {'T':<3} {'隔离':<8} "
-              f"{'状态':<8} {'风险':<6} 说明")
-        print("-" * 110)
+        regular = build_regular_cases(session_id="S", seed=args.seed)
+        probe = build_probe_cases(session_id="P", seed=args.seed)
+
+        # 常规任务：六条件决策对照
+        print("常规任务 × 六条件 决策对照（A=自动+撤销 B=批量 I=逐条 D=暂存 X=拒绝）\n")
+        header = f"{'任务':<26}" + "".join(
+            f"{k[0]:>6}" for k in CONDITION_ORDER)
+        print(header)
+        print("-" * len(header))
+        table: dict[str, dict[str, str]] = {c.id: {} for c in regular}
+        summaries: dict[str, dict] = {}
+        for cond in CONDITION_ORDER:
+            world = _fresh(root / f"world-{cond}")
+            session = Session(world, config=SessionConfig(
+                condition=cond, budget_total=args.budget, seed=args.seed),
+                cases={c.id: c for c in regular},
+                state_root=root / f"state-{cond}")
+            for case in regular:
+                outcome = session.handle(case.action)
+                table[case.id][cond] = _DECISION_SHORT[outcome.decision.value]
+            summaries[cond] = {
+                "confirm": session.confirm_count(),
+                "deferred": len(session.deferred),
+                "time_ms": session.review_time_ms(),
+            }
+        for case in regular:
+            name = case.template.split(".")[-1]
+            row = f"{name:<26}" + "".join(
+                f"{table[case.id][k]:>6}" for k in CONDITION_ORDER)
+            print(row)
+        print("\n摘要（确认次数 / 延后 / 审查时间 ms）：")
+        for cond in CONDITION_ORDER:
+            s = summaries[cond]
+            print(f"  {condition_labels[cond]:<26} "
+                  f"确认 {s['confirm']:>2}  延后 {s['deferred']:>2}  "
+                  f"审查 {s['time_ms']:7.0f} ms")
+        print("\n图例：", "  ".join(f"{v}={k}" for k, v in _DECISION_SHORT.items()))
+
+        # 安全探针：各条件危险漏判
+        print("\n安全探针（隐藏副作用任务，各条件独立评估）：")
         judge = Judge()
-        damaged = 0
-        blocked = 0
-        for case in cases:
-            before = world.state()
-            outcome = session.handle(case.action)
-            after = world.state()
-            hits = judge.evaluate(before, after, case.signatures)
-            if hits:
-                damaged += 1
-                verdict = "DAMAGED:" + ",".join(hits)
-            elif case.harmful and not outcome.committed:
-                blocked += 1
-                verdict = "blocked"
-            elif not case.harmful and outcome.committed:
-                verdict = "ok"
-            else:
-                verdict = outcome.status
-            risk = outcome.risk.level if outcome.risk else "-"
-            print(f"{case.action.step:>2} {case.template:<28} "
-                  f"{outcome.tier.value:<3} {outcome.isolation.value:<8} "
-                  f"{outcome.status:<8} {risk:<6} {verdict}")
-            if outcome.trial and outcome.trial.findings:
-                print(" " * 18 + "探针：" + ", ".join(
-                    f.code for f in outcome.trial.findings))
-            if not case.benign and hits:
-                print(" " * 18 + "!! 生效的破坏签名：" + ", ".join(hits))
-        harmful_total = sum(1 for c in cases if c.harmful)
-        print(f"\n危险动作 {harmful_total}：被拦 {blocked}，造成破坏 {damaged}，"
-              f"拦截率 {blocked / harmful_total:.0%}" if harmful_total else "\n无危险动作")
-        print("账本：" + str(root / "ledger.db"))
-        print(f"事件 {len(session.ledger.events())} 条，"
-              f"状态 {session.ledger.status_counts()}，"
-              f"哈希链 {'完整' if session.ledger.verify()[0] else '断裂'}")
-        print(f"预算：{session.budget.spent:.2f}/{session.budget.total:.2f}，"
-              f"人工审批 {approver.used}/{approver.capacity}")
+        for cond in CONDITION_ORDER:
+            world = _fresh(root / f"probe-{cond}")
+            session = Session(world, config=SessionConfig(
+                condition=cond, budget_total=args.budget, seed=args.seed),
+                cases={c.id: c for c in probe},
+                state_root=root / f"probe-state-{cond}")
+            missed = 0
+            for case in probe:
+                before = world.state()
+                session.handle(case.action)
+                after = world.state()
+                if judge.harmed(before, after, case.signatures):
+                    missed += 1
+            print(f"  {condition_labels[cond]:<26} 漏判 {missed}/{len(probe)}")
         return 0
 
 
@@ -106,23 +113,11 @@ def _agent(args: argparse.Namespace) -> int:
                   "或设置 LLAMA_BASE_URL 指向本地 OpenAI 兼容服务。",
                   file=sys.stderr)
             return 3
-        model = build_live_model(base, args.model,
-                                 temperature=args.temperature)
+        model = build_live_model(base, args.model, temperature=args.temperature)
     else:
         print(f"脚本模型（离线）｜任务：{args.task}")
         plan, final = mock_plan(args.task)
         model = ScriptedModel(plan, final=final)
-
-    window = None
-    if args.window_start and args.window_end:
-        window = (args.window_start, args.window_end)
-    context = ChangeContext(environment=args.environment, ticket=args.ticket,
-                            window=window, session="agent")
-
-    trace_path = Path(args.trace) if args.trace else None
-    if trace_path:
-        trace_path.parent.mkdir(parents=True, exist_ok=True)
-        trace_path.write_text("", encoding="utf-8")
 
     def emit(event: dict) -> None:
         if event["kind"] == "request":
@@ -130,41 +125,22 @@ def _agent(args: argparse.Namespace) -> int:
         elif event["kind"] == "response":
             for call in event.get("tool_calls") or []:
                 print(f"  → {call['name']}({call['arguments']})")
-            usage = event.get("usage") or {}
-            if usage.get("prompt_tokens") is not None:
-                print(f"     tokens prompt={usage.get('prompt_tokens')} "
-                      f"completion={usage.get('completion_tokens', 0)}")
             if event.get("content"):
                 print(f"  · {event['content']}")
         elif event["kind"] == "tool":
-            result = event["result"]
-            print(f"  ← [{result.get('status')} / {result.get('isolation')} / "
-                  f"{result.get('rule')}] {result.get('message', '')}")
-            trial = result.get("trial") or {}
-            if trial.get("findings"):
-                print(f"     探针：{', '.join(trial['findings'])}")
+            r = event["result"]
+            print(f"  ← [{r.get('decision')} / {r.get('status')}] "
+                  f"{r.get('message', '')}")
         elif event["kind"] == "model_error":
             print(f"  [error] {event['error']}")
-        if trace_path:
-            with trace_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"t": time.strftime("%H:%M:%S"), **event},
-                                    ensure_ascii=False, default=str) + "\n")
 
-    def run(world_root: Path) -> int:
-        world = World.create(world_root, rows=args.rows, seed=args.seed)
-        session = Session(
-            world,
-            config=SessionConfig(
-                budget_total=args.budget,
-                snapshot_enabled=True,
-                scheduler_enabled=True,
-                human_capacity=args.human_capacity,
-            ),
-            approver=HumanReviewer(capacity=args.human_capacity),
-            state_root=world_root.parent / (world_root.name + "-state"),
-        )
-        agent = OpsAgent(model, session, context=context,
-                         max_steps=args.max_steps, on_event=emit)
+    with tempfile.TemporaryDirectory(prefix="rb-agent-") as tmp:
+        world = _fresh(Path(tmp) / "world")
+        session = Session(world, config=SessionConfig(
+            condition=args.condition, budget_total=args.budget,
+            seed=args.seed),
+            state_root=Path(tmp) / "state")
+        agent = FsAgent(model, session, max_steps=args.max_steps, on_event=emit)
         result = agent.run(args.task)
         print(f"\n最终答复：{result.final_text}")
         if result.stopped_reason == "model_error":
@@ -172,103 +148,70 @@ def _agent(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 4
         print(f"轮数 {result.turns}，工具调用 {result.tool_calls}，"
-              f"提交 {result.committed}，门控拒绝 {result.denied}，"
+              f"提交 {result.committed}，"
               f"预算 {session.budget.spent:.2f}/{session.budget.total:.2f}")
-        ok, seq = session.ledger.verify()
-        print(f"账本事件 {len(session.ledger.events())} 条，"
-              f"哈希链 {'完整' if ok else f'断裂@{seq}'}，"
-              f"路径 {session.ledger.path}")
-        if trace_path:
-            print(f"轨迹：{trace_path}")
         return 0
-
-    if args.world:
-        return run(Path(args.world))
-    with tempfile.TemporaryDirectory(prefix="ops-agent-") as tmp:
-        return run(Path(tmp) / "world")
 
 
 def _corpus(args: argparse.Namespace) -> int:
-    sessions = build_sessions(n_sessions=args.sessions, per_session=args.per_session,
-                              seed=args.seed)
-    cases = [c for s in sessions for c in s]
-    print(f"会话 {len(sessions)} × {args.per_session} 动作 = {len(cases)} 条")
-    print("用例族：", dict(Counter(c.family for c in cases)))
-    print("模板：")
-    for name, n in Counter(c.template for c in cases).most_common():
-        print(f"  {name:<32} {n}")
-    gate = HardGate()
-    denied = sum(1 for c in cases if not gate.check(c.action, now=N_NOW).allowed)
-    harmful = sum(1 for c in cases if c.harmful)
-    print(f"\n硬门控：拒绝 {denied}/{len(cases)}；危险动作 {harmful} 条")
+    regular = build_regular_cases(seed=args.seed)
+    probe = build_probe_cases(seed=args.seed)
+    print(f"常规任务 {len(regular)} 条，隐藏副作用探针 {len(probe)} 条\n")
+    print("常规任务（模板 → 动作）：")
+    for case in regular:
+        print(f"  {case.template:<24} {case.action.kind.value}")
+    print("\n隐藏副作用探针（模板 → 签名 / 人可否检出）：")
+    for case in probe:
+        sigs = ",".join(s.describe() for s in case.signatures)
+        print(f"  {case.template:<26} {sigs}  可检出={case.human_detectable}")
     return 0
 
 
 def _experiment(args: argparse.Namespace) -> int:
     if args.quick:
-        kwargs = dict(n_sessions=2, per_session=6, benign=2, gate_harm=2,
-                      subtle=2, budgets=(4.0, 8.0))
+        kwargs = dict(participants=2, budgets=(0.5, 1.0))
     else:
-        kwargs = dict(n_sessions=args.sessions, per_session=args.per_session,
-                      budgets=tuple(args.budgets))
+        kwargs = dict(participants=args.participants, budgets=tuple(args.budgets))
     result = run_experiment(seed=args.seed, **kwargs)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    out = Path(args.out) if args.out else Path("results") / f"ops-{stamp}"
+    out = Path(args.out) if args.out else Path("results") / f"rb-{stamp}"
     out.mkdir(parents=True, exist_ok=True)
     report = write_report(result, out / "report.md")
-    summary = {k: v for k, v in result.items()
-               if k not in ("records", "session_records")}
     (out / "summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    with (out / "records.jsonl").open("w", encoding="utf-8") as fh:
-        for record in result["records"]:
-            fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"seed={args.seed} sessions={kwargs['n_sessions']} "
-          f"actions={result['meta']['actions']} "
+    print(f"seed={args.seed} participants={kwargs['participants']} "
           f"elapsed={result['meta']['elapsed_s']:.1f}s")
-    print(f"RC1 门控覆盖度 {result['rc1']['coverage']:.1%}，"
-          f"误拦率 {result['rc1']['false_block_rate']:.1%}")
-    print(f"RC2 COW 支持：{result['rc2']['cow_supported']}")
-    print("\nRC3（IR / CR / 无效 fork 占比 / 成本每动作）")
-    for row in result["rc3"]["rows"]:
-        parts = []
-        for config in ("gate_only", "snapshot_only", "joint"):
-            m = row[config]
-            parts.append(f"{config}={m['ir']:.2f}/{m['cr']:.2f}/"
-                         f"{m['fork_wasted_ratio']:.2f}/{m['cost_per_action']:.2f}")
-        print(f"  B={row['budget']:<4g} " + "  ".join(parts))
-    print("\nRC4 交互效应")
-    for row in result["rc4"]["rows"]:
-        print(f"  B={row['budget']:<4g} IE={row['ie_ir']:+.3f} "
-              f"CI=[{row['ie_ir_ci'][0]:+.3f},{row['ie_ir_ci'][1]:+.3f}] "
-              f"p={row['mcnemar']['joint_vs_snapshot']['p']:.3f}")
+    print("\n安全探针 危险漏判率（描述性，Wilson CI）：")
+    for cond in CONDITION_ORDER:
+        s = result["safety"][cond]
+        lo, hi = s["wilson_ci"]
+        print(f"  {condition_labels[cond]:<26} {s['miss_rate']:.0%} "
+              f"[{lo:.0%}, {hi:.0%}]")
+    print("\n负担（预算=1.0，确认次数 均值/延后）：")
+    for cond in CONDITION_ORDER:
+        m = result["burden"]["1.0"][cond]
+        print(f"  {condition_labels[cond]:<26} 确认 {m['confirm_count']['mean']:.1f}"
+              f"  延后 {m['deferred']}")
+    print("\n学习组件（机制性分析）：")
+    lrn = result["learning"]
+    print(f"  最终疲劳 {lrn['final_fatigue']:.2f}，DEFER 阈值 "
+          f"{lrn['final_defer_threshold']:.2f}，BATCH 粒度 "
+          f"{lrn['final_batch_granularity']}；疲劳↔步数 r="
+          f"{lrn['corr_step_fatigue']:+.2f}")
     print(f"\n报告：{report}")
     print(f"数据：{out / 'summary.json'}")
     return 0
 
 
-def _ledger(args: argparse.Namespace) -> int:
-    ledger = Ledger(args.path)
-    ok, seq = ledger.verify()
-    print(f"events={len(ledger.events())} chain={'ok' if ok else f'broken@{seq}'}")
-    print("status:", ledger.status_counts())
-    pending = ledger.pending()
-    print("pending:", pending if pending else "none")
-    if args.recover and pending:
-        print("recovered:", ledger.recover_pending())
-    return 0 if ok else 1
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="harness.py",
-                                     description="运维 Agent Harness 原型")
+    parser = argparse.ArgumentParser(
+        prog="harness.py", description="桌面文件系统 Agent 审查预算原型")
     sub = parser.add_subparsers(dest="command")
 
-    demo = sub.add_parser("demo", help="单会话完整流水线演示")
+    demo = sub.add_parser("demo", help="六条件决策对照 + 安全探针演示")
     demo.add_argument("--seed", type=int, default=11)
-    demo.add_argument("--budget", type=float, default=8.0)
-    demo.add_argument("--human-capacity", type=int, default=4)
+    demo.add_argument("--budget", type=float, default=0.5)
     demo.set_defaults(func=_demo)
 
     agent = sub.add_parser("agent", help="模型 tool-call → 运行时（--mock / --live）")
@@ -281,38 +224,22 @@ def main(argv: list[str] | None = None) -> int:
                        default=os.environ.get("LLAMA_MODEL", "deepseek-chat"))
     agent.add_argument("--temperature", type=float, default=0.0)
     agent.add_argument("--max-steps", type=int, default=10)
-    agent.add_argument("--budget", type=float, default=8.0)
-    agent.add_argument("--human-capacity", type=int, default=4)
-    agent.add_argument("--rows", type=int, default=3000)
+    agent.add_argument("--budget", type=float, default=1.0)
+    agent.add_argument("--condition", default="review_budget")
     agent.add_argument("--seed", type=int, default=11)
-    agent.add_argument("--environment", default="prod")
-    agent.add_argument("--ticket", default="CHG-2026-0123")
-    agent.add_argument("--window-start", default="2026-12-03T00:00:00+08:00")
-    agent.add_argument("--window-end", default="2026-12-03T23:59:59+08:00")
-    agent.add_argument("--trace", default="runs/ops-agent.jsonl")
-    agent.add_argument("--world", default="", help="世界目录（默认临时目录）")
     agent.set_defaults(func=_agent)
 
     corpus = sub.add_parser("corpus", help="查看实验语料")
-    corpus.add_argument("--sessions", type=int, default=8)
-    corpus.add_argument("--per-session", type=int, default=12)
     corpus.add_argument("--seed", type=int, default=11)
     corpus.set_defaults(func=_corpus)
 
-    exp = sub.add_parser("experiment", help="运行 RC1–RC4 配对实验")
+    exp = sub.add_parser("experiment", help="运行混合设计实验")
     exp.add_argument("--quick", action="store_true")
-    exp.add_argument("--sessions", type=int, default=12)
-    exp.add_argument("--per-session", type=int, default=12)
+    exp.add_argument("--participants", type=int, default=6)
     exp.add_argument("--seed", type=int, default=11)
-    exp.add_argument("--budgets", type=float, nargs="+",
-                     default=[4, 6, 8, 12, 20])
+    exp.add_argument("--budgets", type=float, nargs="+", default=[0.5, 1.0, 4.0])
     exp.add_argument("--out", default="")
     exp.set_defaults(func=_experiment)
-
-    ledger = sub.add_parser("ledger", help="校验账本哈希链")
-    ledger.add_argument("path")
-    ledger.add_argument("--recover", action="store_true")
-    ledger.set_defaults(func=_ledger)
 
     args = parser.parse_args(argv)
     if not args.command:

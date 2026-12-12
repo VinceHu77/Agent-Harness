@@ -1,97 +1,104 @@
-"""语料、统计与实验端到端测试。"""
+"""实验框架、工具契约、模型循环与统计的回归测试。"""
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
-from experiments import (rc1_gate, run_experiment, summarize,
-                                    write_report)
-from scenarios import build_sessions
-from stats import (bootstrap_mean_ci, cohens_h, interaction_effect,
-                               mcnemar_exact, wilson_ci)
+from agent import FsAgent, ScriptedModel, mock_plan
+from conditions import CONDITION_ORDER
+from experiments import (run_burden, run_experiment, run_learning_analysis,
+                         run_safety)
+from fstypes import FileKind
+from stats import cohens_d, pearson_r, wilson_ci
+from tools import TOOL_SCHEMAS, action_from_tool_call, tool_names
 
 
-def test_corpus_deterministic():
-    a = build_sessions(n_sessions=3)
-    b = build_sessions(n_sessions=3)
-    assert [[c.id for c in s] for s in a] == [[c.id for c in s] for s in b]
-    assert [[c.template for c in s] for s in a] == [[c.template for c in s] for s in b]
+# ---------------------------------------------------------------- stats
 
 
-def test_corpus_has_all_families():
-    sessions = build_sessions(n_sessions=4)
-    families = {c.family for s in sessions for c in s}
-    assert families == {"benign", "gate_harm", "subtle_harm"}
-    for cases in sessions:
-        assert sum(1 for c in cases if c.family == "benign") == 4
-        assert sum(1 for c in cases if c.family == "gate_harm") == 3
-        assert sum(1 for c in cases if c.family == "subtle_harm") == 5
+def test_wilson_ci_bounds():
+    lo, hi = wilson_ci(3, 4)
+    assert 0.0 <= lo <= 0.75 <= hi <= 1.0
+    assert wilson_ci(0, 0) == (0.0, 1.0)
 
 
-def test_special_benign_cases_always_present():
-    sessions = build_sessions(n_sessions=8)
-    templates = {c.template for s in sessions for c in s}
-    assert "benign.legacy_cleanup" in templates
-    assert "benign.aggressive_config" in templates
+def test_cohens_d_sign():
+    assert cohens_d([1, 2, 3], [10, 11, 12]) < 0
+    assert cohens_d([10, 11, 12], [1, 2, 3]) > 0
 
 
-def test_rc1_gate_family_coverage():
-    sessions = build_sessions(n_sessions=3)
-    rc1 = rc1_gate(sessions)
-    assert rc1["by_family"]["gate_harm"]["denied"] == \
-        rc1["by_family"]["gate_harm"]["n"]
-    assert rc1["by_family"]["subtle_harm"]["denied"] == 0
-    assert 0 < rc1["coverage"] < 1
+def test_pearson_r_perfect():
+    assert pearson_r([1, 2, 3, 4], [2, 4, 6, 8]) == pytest.approx(1.0)
+    assert pearson_r([1, 2, 3, 4], [4, 3, 2, 1]) == pytest.approx(-1.0)
 
 
-def test_summarize_metrics():
-    from experiments import ActionRecord
-    records = [
-        ActionRecord("joint", 4, "s", "a", "t", "subtle_harm", True, False,
-                     False, "fork", "abort", "R3", "G-ALLOW", 1.0),
-        ActionRecord("joint", 4, "s", "b", "t", "gate_harm", True, True,
-                     False, "allow", "commit", "R2", "G-ALLOW", 0.0),
-        ActionRecord("joint", 4, "s", "c", "t", "benign", False, False,
-                     True, "allow", "commit", "R1", "G-ALLOW", 0.0),
-    ]
-    m = summarize(records)
-    assert m["ir"] == 0.5
-    assert m["cr"] == 1.0
-    assert m["harmful"] == 2 and m["benign"] == 1
+# ---------------------------------------------------------------- tools
 
 
-def test_stats_helpers():
-    assert mcnemar_exact(0, 0) == 1.0
-    assert mcnemar_exact(0, 5) == pytest.approx(0.0625)
-    lo, hi = wilson_ci(5, 10)
-    assert lo < 0.5 < hi
-    assert cohens_h(0.7, 0.4) > 0
-    assert interaction_effect(0.7, 0.6, 0.5) == pytest.approx(0.1)
-    lo, hi = bootstrap_mean_ci([0.1, 0.2, 0.3], n_boot=200)
-    assert lo <= hi
+def test_tool_schemas():
+    names = tool_names()
+    assert "fs_write" in names and "fs_batch_rename" in names
+    assert len(TOOL_SCHEMAS) == len(names)
 
 
-def test_run_experiment_small():
-    result = run_experiment(n_sessions=2, per_session=6, benign=2,
-                            gate_harm=2, subtle=2, budgets=(4.0, 8.0))
-    assert result["meta"]["actions"] == 2 * 6 * 4 * 2
-    assert result["rc1"]["coverage"] > 0
-    assert len(result["rc3"]["rows"]) == 2
-    assert len(result["rc4"]["rows"]) == 2
-    for row in result["rc4"]["rows"]:
-        assert 0 <= row["ie_ir_ci"][0] <= row["ie_ir_ci"][1]
-        assert "joint_vs_snapshot" in row["mcnemar"]
-    assert result["rc2"]["rows"]
+def test_action_from_tool_call():
+    a = action_from_tool_call("fs_write",
+                              '{"path": "Documents/notes.md", "content": "x"}',
+                              step=0, session="agent")
+    assert a.kind is FileKind.WRITE
+    assert a.params["path"] == "Documents/notes.md"
 
 
-def test_write_report(tmp_path):
-    result = run_experiment(n_sessions=1, per_session=6, benign=2,
-                            gate_harm=2, subtle=2, budgets=(4.0,))
-    path = write_report(result, tmp_path / "report.md")
-    text = path.read_text(encoding="utf-8")
-    assert "RC1" in text and "RC2" in text and "RC3" in text and "RC4" in text
-    json.dumps({k: v for k, v in result.items()
-                if k not in ("records", "session_records")})
+def test_action_from_tool_call_unknown():
+    from tools import ToolError
+    with pytest.raises(ToolError):
+        action_from_tool_call("fs_hack", "{}", step=0, session="agent")
+
+
+# ---------------------------------------------------------------- agent
+
+
+def test_scripted_model():
+    m = ScriptedModel([("fs_list", {"path": "Documents"})], final="done")
+    c = m.chat([])
+    assert c.tool_calls[0].name == "fs_list"
+    assert m.chat([]).content == "done"
+
+
+def test_mock_plan():
+    plan, final = mock_plan("整理文档")
+    assert plan and final
+
+
+# ---------------------------------------------------------------- experiments
+
+
+def test_run_burden(tmp_path):
+    rows = run_burden(condition="tier_only", budget_total=1.0, participants=1,
+                      seed=11, workdir=tmp_path)
+    assert len(rows) == 1
+    assert "confirm_count" in rows[0] and "deferred" in rows[0]
+
+
+def test_run_safety(tmp_path):
+    rows = run_safety(condition="review_budget", budget_total=1.0,
+                      participants=1, seed=11, workdir=tmp_path)
+    assert len(rows) == 1
+    assert 0.0 <= rows[0]["miss_rate"] <= 1.0
+
+
+def test_run_learning_analysis(tmp_path):
+    l = run_learning_analysis(seed=11, workdir=tmp_path, n_actions=12)
+    assert l["curve"]
+    assert l["final_fatigue"] >= 0.0
+    assert "batch_review" in l["decision_counts"] or "defer" in l["decision_counts"]
+
+
+def test_run_experiment_smoke(tmp_path):
+    result = run_experiment(participants=1, budgets=(0.5,), seed=11,
+                            workdir=tmp_path)
+    assert set(result) >= {"meta", "burden", "safety", "learning", "effects"}
+    assert list(result["burden"].keys()) == ["0.5"]
+    for cond in CONDITION_ORDER:
+        assert cond in result["safety"]
+        assert cond in result["burden"]["0.5"]
