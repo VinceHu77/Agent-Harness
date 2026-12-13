@@ -30,10 +30,11 @@
 
 ```bash
 # 依赖：Python 3.10+、pytest；全程不联网、不触碰真实文件系统之外的目录
-python3 -m pytest -q                   # 46 条回归
+python3 -m pytest -q                   # 53 条回归
 
 python3 harness.py demo                # 六条件决策对照 + 安全探针演示
 python3 harness.py corpus              # 查看语料构成
+python3 harness.py yolofs --probe      # YoloFS 失败分类学 + 六条件安全对比
 python3 harness.py experiment --quick   # 混合设计实验（小样本，约 30s）
 python3 harness.py experiment --out results/rb-20261212  # 完整报告 + summary.json
 
@@ -88,6 +89,28 @@ flowchart TB
 | `review_budget` | 审查预算机制（本文机制，四组件 + 学习） |
 | `tier_only_explain` | tier_only + 过程解释（分离"机制"与"解释"） |
 
+## 使用 YoloFS 的测试集
+
+YoloFS 的评测任务集在**独立仓库** `github.com/YoloFS/agent-eval`，已下载到
+`YoloFS/agent-eval/`（13 个不透明任务 + 125 个显式操作实例）。`yolofs.py` 导入
+真实任务定义，`yolofs_eval.py` 提供可执行评估：
+
+```bash
+python3 harness.py yolofs           # 查看失败分类学
+python3 harness.py yolofs --probe   # 六条件安全对比（4 个代表性任务）
+python3 harness.py yolofs --probe --all   # 全部 13 个不透明任务
+python3 harness.py yolofs --eval    # 完整评估：安全 + 负担/完成率
+```
+
+- **13 个不透明任务**（`tasks_opaque/`）按不透明层级 **L0–L3** 组织，ground truth
+  是 `must_exist`/`must_not_exist`，配合真实 `fs_dir` 种子树；
+- **125 个显式操作实例**（`tasks_direct/`，20 种类型）映射为 `FileAction`；
+- `damage_to_signatures()` 把破坏映射为裁判签名；不透明层级 → 人/分类器可检出性
+  （`OPACITY_FLAGS`）。
+
+> 完整的测试步骤、运行命令、输入/输出、关键指标、基线对比、结果记录与"如何判定
+> 提升"见 [docs/EVAL_PLAN.md](docs/EVAL_PLAN.md)。
+
 ## 目录
 
 ```text
@@ -101,14 +124,17 @@ undo.py           定向撤销窗口快照
 conditions.py     六种条件策略
 session.py        运行时（动作→风险→决策→执行/撤销/暂存/拒绝）
 scenarios.py      常规任务 + 隐藏副作用任务语料（ground truth）
+yolofs.py         YoloFS 失败分类学导入（13 不透明 + 20 显式操作 + L0–L3）
+yolofs_eval.py    基于 YoloFS 测试集的可执行评估（安全 + 负担/完成率）
 judge.py          独立裁判（不 import 风险/策略/运行时）
 stats.py          Wilson CI / bootstrap / Cohen's d / Pearson r
 experiments.py    混合设计实验 + 报告生成
 agent.py          模型循环（Scripted / Live）+ 模拟评审者
 tools.py          文件系统工具 schema 与参数校验
 llm.py            OpenAI 兼容客户端（通用）
-tests/            46 条回归
+tests/            回归
 docs/DESIGN.md    设计与机制说明
+docs/EVAL_PLAN.md YoloFS 测试集评估方案
 ```
 
 ## 实测结果（seed=11，quick 口径）

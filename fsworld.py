@@ -64,6 +64,17 @@ class FsWorld:
         return cls(Path(root))
 
     @classmethod
+    def blank(cls, root: str | Path) -> "FsWorld":
+        """一个空世界（无默认种子树），供外部任务按需播种（如 YoloFS fs_dir）。"""
+        root = Path(root)
+        if root.exists():
+            fsutil.remove_tree(root)
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "meta.json").write_text(
+            json.dumps({"open_files": {}}, ensure_ascii=False), encoding="utf-8")
+        return cls(root)
+
+    @classmethod
     def create(cls, root: str | Path, *, seed: int = 7) -> "FsWorld":
         root = Path(root)
         if root.exists():

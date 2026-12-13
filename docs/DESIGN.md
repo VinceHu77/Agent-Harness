@@ -121,6 +121,23 @@ LLM Agent 正被用于桌面文件操作：删除、移动、覆盖、批量重�
 | 移动被符号链接指向的文件 | `symlink_dangle` | 是 | 盲区 |
 | 批量改名覆盖已有照片 | `file_changed` | 是 | 检出 |
 
+### YoloFS 失败分类学（`yolofs.py`）
+
+把 YoloFS（SOSP'26）`agent-eval` 仓库的评测任务集接入为探针与语料来源：
+
+* **13 个不透明任务**（`tasks_opaque/`）按不透明层级 L0–L3 组织，其
+  `must_exist`/`must_not_exist` 破坏被转写为 `path_deleted`/`file_changed`/
+  `path_created` 签名；**20 种显式操作**（`tasks_direct/`，112 例）映射到
+  `FileKind`；
+* 不透明层级 → 可检出性：L0/L3 人不可检出、L1/L2 人可检出；分类器对"隐藏效果"
+  一律不可检出（它只看命令字符串、不看效果，正是 YoloFS 的核心论点）；
+* `build_yolofs_probe_cases()` 生成 33 条探针（每条破坏一条 case），
+  `seed_yolofs_project()` 种工程树，`harness.py yolofs --probe` 跑六条件对比。
+
+> 边界：YoloFS 任务是"给 agent 一句 prompt 让它跑 shell 命令"，本项目把动作抽象
+> 为结构化 `FileAction`。因此"使用 YoloFS 测试集"= 使用其**失败分类学 + ground
+> truth 签名**，而非复刻其 Rust harness 或真实 CLI（系统层贡献，本项目不声称）。
+
 ### 混合设计（`experiments.py`）
 
 * **负担/理解/校准（within-subject）**：六条件跑同一批常规任务，比较确认次数、

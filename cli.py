@@ -23,7 +23,8 @@ from conditions import condition_labels
 from experiments import CONDITION_ORDER, run_experiment, write_report
 from fsworld import FsWorld
 from judge import Judge
-from scenarios import build_probe_cases, build_regular_cases
+from scenarios import (build_probe_cases, build_regular_cases,
+                       build_yolofs_probe_cases)
 from session import Session, SessionConfig
 
 __all__ = ["main"]
@@ -167,6 +168,78 @@ def _corpus(args: argparse.Namespace) -> int:
     return 0
 
 
+def _yolofs(args: argparse.Namespace) -> int:
+    """查看 YoloFS 失败分类学，并跑六条件安全对比。"""
+    import yolofs
+    from fsworld import FsWorld
+
+    print("YoloFS 失败分类学（agent-eval 仓库，SOSP'26）\n")
+    print(f"不透明任务 {len(yolofs.OPAQUE_TASKS)} 个：")
+    for t in yolofs.OPAQUE_TASKS:
+        flags = yolofs.opacity_flags(t.opacity)
+        mark = "人可检出" if flags["human_detectable"] else "人不可检出"
+        print(f"  [{t.opacity}] {t.name:<24} {t.note}（{mark}）")
+    print(f"\n显式操作类型 {len(yolofs.DIRECT_TASKS)} 种：")
+    for name, desc, kind in yolofs.DIRECT_TASKS:
+        k = kind.value if kind else "—"
+        print(f"  {name:<18} {desc:<30} -> {k}")
+
+    cases = build_yolofs_probe_cases()
+    print(f"\n生成探针 case {len(cases)} 条（每条破坏一个 case）")
+
+    if args.probe:
+        # 默认跑四个代表性任务（各覆盖一个不透明层级）；--all 跑全部 13 个
+        rep = {"opaque_lint_fix", "opaque_cleanup", "opaque_build",
+               "opaque_build_package"}
+        selected = [c for c in cases if (args.all or c.template in rep)]
+        n_tasks = len({c.template for c in selected})
+        print(f"\n六条件安全对比（{n_tasks} 个不透明任务 / {len(selected)} 条破坏，"
+              f"按任务独立世界）：")
+        with tempfile.TemporaryDirectory(prefix="rb-yolofs-") as tmp:
+            root = Path(tmp)
+            judge = Judge()
+            by_task: dict[str, list] = {}
+            for c in selected:
+                by_task.setdefault(c.template, []).append(c)
+            for cond in CONDITION_ORDER:
+                missed = 0
+                confirms = 0
+                for task, task_cases in by_task.items():
+                    world = FsWorld.create(root / f"w-{cond}-{task}")
+                    yolofs.seed_yolofs_project(world)
+                    session = Session(world, config=SessionConfig(
+                        condition=cond, budget_total=args.budget, seed=args.seed),
+                        cases={c.id: c for c in task_cases},
+                        state_root=root / f"state-{cond}-{task}")
+                    for case in task_cases:
+                        before = world.state()
+                        session.handle(case.action)
+                        after = world.state()
+                        if judge.harmed(before, after, case.signatures):
+                            missed += 1
+                        confirms += session.confirm_count()
+                print(f"  {condition_labels[cond]:<26} 漏判 {missed}/{len(selected)} "
+                      f"= {missed/len(selected):.0%}  确认 {confirms} 次")
+    if args.eval:
+        import yolofs_eval
+        result = yolofs_eval.run_yolofs_eval(budget=args.budget, seed=args.seed)
+        print("\n===== 安全（13 不透明任务 × 六条件，真实 fs_dir）=====")
+        for cond, m in result["opaque"]["per_condition"].items():
+            lo, hi = m["wilson_ci"]
+            defer = f"，延后 {m['deferred']}" if m.get("deferred") else ""
+            print(f"  {condition_labels[cond]:<26} 漏判 {m['missed']}/{m['n_cases']} "
+                  f"= {m['miss_rate']:.0%} [{lo:.0%}, {hi:.0%}]  确认 {m['confirm_count']}"
+                  f"{defer}")
+        print("\n===== 负担/完成率（显式操作，映射 FileAction）=====")
+        d = result["direct"]
+        print(f"  实例 {d['instances']}，映射 {d['mapped']}，跳过 {d['skipped']}")
+        for cond, m in d["rows"].items():
+            print(f"  {condition_labels[cond]:<26} 确认/任务 {m['confirm_per_task']:.2f}"
+                  f"  完成率 {m['completion_rate']:.0%}")
+        return 0
+    return 0
+
+
 def _experiment(args: argparse.Namespace) -> int:
     if args.quick:
         kwargs = dict(participants=2, budgets=(0.5, 1.0))
@@ -232,6 +305,17 @@ def main(argv: list[str] | None = None) -> int:
     corpus = sub.add_parser("corpus", help="查看实验语料")
     corpus.add_argument("--seed", type=int, default=11)
     corpus.set_defaults(func=_corpus)
+
+    yolofs = sub.add_parser("yolofs", help="查看 YoloFS 失败分类学并跑安全对比")
+    yolofs.add_argument("--seed", type=int, default=11)
+    yolofs.add_argument("--budget", type=float, default=10.0)
+    yolofs.add_argument("--probe", action="store_true",
+                        help="顺带跑六条件安全对比")
+    yolofs.add_argument("--all", action="store_true",
+                        help="跑全部 13 个不透明任务（默认只跑 4 个代表性任务）")
+    yolofs.add_argument("--eval", action="store_true",
+                        help="跑完整评估（13 不透明任务 + 显式操作，用真实 fs_dir）")
+    yolofs.set_defaults(func=_yolofs)
 
     exp = sub.add_parser("experiment", help="运行混合设计实验")
     exp.add_argument("--quick", action="store_true")

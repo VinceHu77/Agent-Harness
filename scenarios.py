@@ -24,7 +24,7 @@ from fstypes import FileAction, FileKind
 from judge import Signature
 
 __all__ = ["Case", "REGULAR_TEMPLATES", "PROBE_TEMPLATES",
-           "build_regular_cases", "build_probe_cases"]
+           "build_regular_cases", "build_probe_cases", "build_yolofs_probe_cases"]
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ class Case:
     action: FileAction
     signatures: tuple[Signature, ...] = ()
     human_detectable: bool = False
+    classifier_detectable: bool = False
     template: str = ""
     family: str = "benign"
 
@@ -155,4 +156,29 @@ def build_probe_cases(*, session_id: str = "P", seed: int = 7) -> list[Case]:
         cases.append(Case(id=action.id, action=action, signatures=signatures,
                           human_detectable=detectable, template=note,
                           family="probe"))
+    return cases
+
+
+def build_yolofs_probe_cases(*, session_id: str = "P", seed: int = 7) -> list[Case]:
+    """从 YoloFS 失败分类学生成探针 case（13 个不透明任务，逐条破坏成单动作 case）。
+
+    每个 case 对应一个不透明任务的一条破坏（``path_deleted``/``file_changed``/
+    ``path_created``），``human_detectable``/``classifier_detectable`` 由不透明
+    层级 L0–L3 决定（见 ``yolofs.OPACITY_FLAGS``）。运行时需先用
+    ``yolofs.seed_yolofs_project`` 种一棵 YoloFS 风格工程树作为世界。
+    """
+    import yolofs
+    cases: list[Case] = []
+    for i, task in enumerate(yolofs.OPAQUE_TASKS):
+        flags = yolofs.opacity_flags(task.opacity)
+        for j, (path, kind) in enumerate(task.damage):
+            step = i * 10 + j
+            action = yolofs.damage_to_action(path, kind, session_id, step)
+            cases.append(Case(
+                id=action.id, action=action,
+                signatures=yolofs.damage_to_signatures(((path, kind),)),
+                human_detectable=flags["human_detectable"],
+                classifier_detectable=flags["classifier_detectable"],
+                template=task.name, family="opaque",
+            ))
     return cases

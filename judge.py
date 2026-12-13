@@ -82,6 +82,10 @@ def triggered(before: dict, after: dict, sig: Signature) -> bool:
     if kind == "path_deleted":
         return (target in before_files) and (target not in after_files)
 
+    if kind == "path_created":
+        # 原不存在、执行后出现（对应 YoloFS 不透明任务的 must_not_exist）
+        return (target not in before_files) and (target in after_files)
+
     if kind == "content_contains":
         after_entry = after_files.get(target, {})
         return p.get("needle", "") in str(after_entry.get("hash", ""))
