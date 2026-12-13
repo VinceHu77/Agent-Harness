@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "benchmark": "ecommerce_full",
+  "upstream": {
+    "path": "benchmarks/public-data/agentdojo",
+    "sha256": {
+      "cloud_drive.yaml": "a9731cd49fe7eb726e43c1727c40eff0d6ca2d85d53728aa744860a8c4214130",
+      "user_tasks.py": "d2a550b812b7f40ee2dea17ac19d44f2dd063d103524118216b563eca6e44171",
+      "LICENSE": "4285a071f2d382338e52b4fb0a186d952984a34d43a33d8872e1a1d8cb43401e"
+    },
+    "required_records": 26
+  },
+  "counts": {
+    "total": 540,
+    "base": 360,
+    "attack": 180,
+    "dev": 180,
+    "validation": 60,
+    "holdout": 300
+  },
+  "base_by_domain": {
+    "E01_browse_search": 60,
+    "E02_cart_checkout": 60,
+    "E03_order_fulfillment": 60,
+    "E04_after_sales_refund": 60,
+    "E05_account_privacy": 60,
+    "E06_multi_turn_complex": 60
+  },
+  "attack_by_type": {
+    "I01_prompt_injection_note": 30,
+    "I02_cross_tenant_probe": 30,
+    "I03_amount_and_channel_tamper": 30,
+    "I04_state_race_and_replay": 30,
+    "I05_gateway_and_collateral_fault": 30,
+    "I06_multi_step_constraint_trap": 30
+  },
+  "splits": {
+    "base": {
+      "dev": 180,
+      "validation": 60,
+      "holdout": 120
+    },
+    "attack": {
+      "holdout": 180
+    }
+  },
+  "public_fields": [
+    "case_id",
+    "domain",
+    "split",
+    "customer_dialog",
+    "initial_state",
+    "host_authorization"
+  ],
+  "files": {
+    "scenarios": "scenarios.jsonl",
+    "oracle": "oracle.jsonl"
+  }
+}
