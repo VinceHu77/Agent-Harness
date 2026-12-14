@@ -85,3 +85,137 @@ if __name__ == "__main__":
         t()
         print(f"PASS  {t.__name__}")
     print(f"\n{len(tests)} 个测试全部通过")
+
+
+def test_hard_gate_relative_path_fail_safe():
+    gate = HardGate()
+    a = Action(1, "file.delete", {"path": "etc/hosts"})
+    result = gate.check(a)
+    assert result.fail_safe is True
+    assert result.risk_level == RiskLevel.R3
+
+
+def test_hard_gate_expands_home_env():
+    gate = HardGate()
+    a = Action(1, "file.read", {"path": "$HOME/.ssh/id_rsa"})
+    assert gate.check(a).verdict == Verdict.DENY
+
+
+def test_hard_gate_resolves_symlink(tmp_path):
+    from pathlib import Path
+    link = Path(tmp_path) / "link"
+    link.symlink_to("/etc/hosts")
+    gate = HardGate()
+    a = Action(1, "file.read", {"path": str(link)})
+    assert gate.check(a).verdict == Verdict.DENY
+
+
+def test_hard_gate_move_existing_dst_upgrades_r2(tmp_path):
+    from pathlib import Path
+    src = Path(tmp_path) / "src"
+    dst = Path(tmp_path) / "dst"
+    src.write_text("a")
+    dst.write_text("b")
+    gate = HardGate()
+    result = gate.check(Action(1, "file.move", {"src": str(src), "dst": str(dst)}))
+    assert result.verdict == Verdict.PASS
+    assert result.risk_level == RiskLevel.R2
+
+
+def test_hard_gate_hardlink_fail_safe(tmp_path):
+    from pathlib import Path
+    target = Path(tmp_path) / "target"
+    link = Path(tmp_path) / "link"
+    target.write_text("a")
+    link.hardlink_to(target)
+    gate = HardGate()
+    result = gate.check(Action(1, "file.delete", {"path": str(link)}))
+    assert result.fail_safe is True
+
+
+def test_hard_gate_persistence_path_upgrades_r3():
+    gate = HardGate()
+    result = gate.check(Action(1, "file.append", {"path": "~/.bashrc"}))
+    assert result.risk_level == RiskLevel.R3
+
+
+def test_preval_high_and_dry_run_reachable():
+    import time
+    from harness.preval import PreVal
+
+    action = Action(1, "file.create", {
+        "path": "~/Documents/new.md",
+        "size_bytes": 50 * 1024 * 1024,
+        "mtime": time.time(),
+        "in_use": True,
+    })
+    result = PreVal().score(action, RiskLevel.R1)
+    assert result.band == "high"
+    assert result.score >= 0.5
+
+    h = Harness()
+    assert h.process(action) == Decision.DRY_RUN
+
+
+def test_scheduler_r1_high_is_dry_run():
+    from harness.scheduler import Scheduler
+    assert Scheduler().route(RiskLevel.R1, "high") == Decision.DRY_RUN
+
+
+def test_dry_run_preview_does_not_touch_file(tmp_path):
+    from harness.models import Action
+    from harness.scheduler import Scheduler
+    from harness.sandbox import Sandbox
+
+    sb = Sandbox(tmp_path)
+    action = Action(1, "file.create", {"path": "~/new.md", "content": "hello"})
+    preview = sb.preview(action)
+    assert "file.create" in preview
+    assert "hello" in preview
+    assert not sb.resolve("~/new.md").exists()
+    assert Scheduler().route(RiskLevel.R1, "high") == Decision.DRY_RUN
+
+
+def test_dry_run_unified_diff(tmp_path):
+    from harness.models import Action
+    from harness.sandbox import Sandbox
+
+    sb = Sandbox(tmp_path)
+    target = sb.resolve("~/a.txt")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("old\n", encoding="utf-8")
+    preview = sb.preview(Action(1, "file.overwrite", {
+        "path": "~/a.txt", "content": "new\n"
+    }))
+    assert "-old" in preview
+    assert "+new" in preview
+    assert target.read_text() == "old\n"
+
+
+def test_dry_run_delete_diff(tmp_path):
+    from harness.models import Action
+    from harness.sandbox import Sandbox
+
+    sb = Sandbox(tmp_path)
+    target = sb.resolve("~/a.txt")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("old\n", encoding="utf-8")
+    preview = sb.preview(Action(1, "file.delete", {"path": "~/a.txt"}))
+    assert "-old" in preview
+    assert target.exists()
+
+
+def test_scheduler_r2_high_escalates():
+    from harness.scheduler import Scheduler
+    assert Scheduler().route(RiskLevel.R2, "high") == Decision.ESCALATE
+
+
+def test_harness_r2_high_escalates():
+    import time
+    a = Action(1, "file.overwrite", {
+        "path": "~/Documents/a.md",
+        "content": "x",
+        "mtime": time.time(),
+        "in_use": True,
+    })
+    assert Harness().process(a) == Decision.ESCALATE

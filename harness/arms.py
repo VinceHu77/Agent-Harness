@@ -54,7 +54,10 @@ class MockLLMScorer:
 
 
 class ArmA2:
-    """A2：LLM 风险阈值门控（风险分 + 阈值 0.5 → 升级人工）。"""
+    """A2：LLM 风险阈值门控（风险分 + 阈值 0.5 → 升级人工）。
+
+    scorer 可以是 MockLLMScorer（默认）或 LLMRiskScorer（真实 LLM）。
+    """
 
     def __init__(self, scorer=None, threshold: float = 0.5):
         self.scorer = scorer or MockLLMScorer()

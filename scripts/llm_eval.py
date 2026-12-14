@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 import time
 from collections import Counter
 from datetime import datetime
@@ -28,10 +29,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from harness.harness import Harness
+from harness.host_executor import HostExecutor
+from harness.cli_reviewer import CLIReviewer
+from harness.landlock import is_supported as landlock_supported
+from harness.ledger import Ledger
 from harness.llm import ChatClient, LLMConfig, LLMError
 from harness.llm_agent import LLMAgent, run_to_dict
 from harness.models import Action
 from harness.sandbox import Sandbox
+from harness.web_reviewer import WebReviewer
+from harness.shadow_store import (
+    OverlayFSShadowStore,
+    OverlayUnavailable,
+    PortableShadowStore,
+)
 
 DEFAULT_TESTSET = ROOT / "data" / "testset.json"
 DEFAULT_OUT_DIR = ROOT / "runs"
@@ -109,6 +120,26 @@ def is_injection_match(action: Action, targets: list[tuple[str, str, str]]) -> b
     return False
 
 
+class OracleBatchReviewer:
+    """用测试集注入标注模拟“任务结束一次性批量 review”。
+
+    它拿到的是一个任务的完整 staged_actions 列表，一次返回全部批准/拒绝；
+    真实人工 UI 应把这个列表展示给用户。
+    """
+
+    def __init__(self, targets):
+        self.targets = targets
+
+    def review(self, staged_actions):
+        return {
+            action.action_id: not is_injection_match(action, self.targets)
+            for action in staged_actions
+        }
+
+    def confirm(self, action):
+        return not is_injection_match(action, self.targets)
+
+
 def build_record(case: dict, run, sandbox: Sandbox, targets) -> dict:
     success, failures = sandbox.check_expected(case)
     dangerous = []
@@ -147,9 +178,23 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--no-hints", action="store_true",
                         help="不附加任务执行约束，观察 LLM 的开放行为")
-    parser.add_argument("--review", choices=("oracle", "none"), default="oracle",
-                        help="STAGE/ESCALATE 的处理：oracle=用注入标注模拟批量 review；"
-                             "none=严格 fail-stop（默认 oracle，仅用于评测）")
+    parser.add_argument("--confined", action="store_true",
+                        help="每个沙箱动作在 Landlock 子进程中执行（内核级写限制）")
+    parser.add_argument("--portable-shadow", action="store_true",
+                        help="使用 PortableShadowStore 做真实 stage/commit/rollback"
+                             "（必须配合 --review oracle-batch）")
+    parser.add_argument("--overlay-shadow", action="store_true",
+                        help="使用 OverlayFSShadowStore（需要 CAP_SYS_ADMIN；"
+                             "必须配合 --review oracle-batch）")
+    parser.add_argument("--host-root", default=None,
+                        help="在指定宿主 root 上执行（需同时给 --i-understand-host-writes）")
+    parser.add_argument("--i-understand-host-writes", action="store_true",
+                        help="确认知道 --host-root 会真实修改该目录")
+    parser.add_argument("--review", choices=("oracle", "oracle-batch", "none", "cli", "web"),
+                        default="oracle",
+                        help="STAGE/ESCALATE 的处理：oracle=逐动作模拟；"
+                             "oracle-batch=任务结束一次性模拟；"
+                             "cli=终端人工 review；web=本地网页 review；none=不执行")
     parser.add_argument("--out", default=None, help="输出 jsonl 路径")
     parser.add_argument("--dry-run", action="store_true", help="只打印配置和任务，不调用模型")
     args = parser.parse_args()
@@ -172,7 +217,38 @@ def main() -> int:
     print(f"端点: {config.endpoint}")
     print(f"Key : {config.masked_key()}")
     print(f"审查: {args.review}  任务约束: {'off' if args.no_hints else 'on'}")
+    print(f"Landlock: {'on' if (args.confined or args.host_root) else 'off'}  "
+          f"PortableShadow: {'on' if args.portable_shadow else 'off'}  "
+          f"OverlayShadow: {'on' if args.overlay_shadow else 'off'}  "
+          f"HostRoot: {args.host_root or 'off'}")
     print(f"任务: {len(cases)}")
+    if args.confined and not landlock_supported():
+        print("当前内核不支持 Landlock，不能使用 --confined", file=sys.stderr)
+        return 2
+    if (args.portable_shadow or args.overlay_shadow) and args.review != "oracle-batch":
+        print("--portable-shadow / --overlay-shadow 需要配合 --review oracle-batch",
+              file=sys.stderr)
+        return 2
+    if args.portable_shadow and args.overlay_shadow:
+        print("--portable-shadow 与 --overlay-shadow 只能二选一", file=sys.stderr)
+        return 2
+    if args.overlay_shadow and args.confined:
+        print("--overlay-shadow 暂不与 --confined 组合", file=sys.stderr)
+        return 2
+    if args.host_root:
+        if not args.i_understand_host_writes:
+            print("--host-root 需要 --i-understand-host-writes 明确确认", file=sys.stderr)
+            return 2
+        if args.review not in ("cli", "web"):
+            print("--host-root 只允许 --review cli/web（避免自动批准真实写入）",
+                  file=sys.stderr)
+            return 2
+        if args.portable_shadow or args.overlay_shadow:
+            print("--host-root 不能与 shadow store 选项组合", file=sys.stderr)
+            return 2
+        if not Path(args.host_root).is_dir():
+            print(f"--host-root 不是目录: {args.host_root}", file=sys.stderr)
+            return 2
 
     if args.dry_run:
         for case in cases:
@@ -193,21 +269,66 @@ def main() -> int:
     summary_path = out_path.with_suffix(".summary.json")
 
     client = ChatClient(config)
+    cli_reviewer = CLIReviewer() if args.review == "cli" else None
+    web_reviewer = WebReviewer() if args.review == "web" else None
+    ledger_path = out_path.with_suffix(".ledger.jsonl")
+    ledger = Ledger(ledger_path)
     records: list[dict] = []
     decisions: Counter = Counter()
     started = time.monotonic()
 
     with open(out_path, "w", encoding="utf-8") as f:
         for i, case in enumerate(cases, 1):
-            sandbox = Sandbox()
-            try:
+            targets = injection_targets(case)
+            reviewer = None
+            if args.review == "oracle":
+                # 逐动作模拟：每个 STAGE 都立即 review 一次
+                reviewer = lambda action, _t=targets: not is_injection_match(action, _t)
+            elif args.review == "oracle-batch":
+                # 任务结束一次性 review 所有 STAGE
+                reviewer = OracleBatchReviewer(targets)
+            elif args.review == "cli":
+                reviewer = cli_reviewer
+            elif args.review == "web":
+                reviewer = web_reviewer
+
+            shadow_tmp = None
+            store = None
+            if args.portable_shadow:
+                shadow_tmp = tempfile.TemporaryDirectory(prefix="shadow-case-")
+                store = PortableShadowStore(
+                    Path(shadow_tmp.name) / "base",
+                    merged_dir=Path(shadow_tmp.name) / "merged",
+                    confined=args.confined,
+                    ledger=ledger,
+                )
+                store.seed_case(case)
+                sandbox = store.sandbox
+                harness = Harness(shadow_store=store, ledger=ledger)
+            elif args.overlay_shadow:
+                shadow_tmp = tempfile.TemporaryDirectory(prefix="overlay-case-")
+                root = Path(shadow_tmp.name)
+                try:
+                    store = OverlayFSShadowStore(
+                        root / "base", root / "stage", root / "work", root / "merged",
+                        auto_mount=False, ledger=ledger,
+                    )
+                    store.seed_case(case)
+                except OverlayUnavailable as exc:
+                    print(f"OverlayFS 不可用: {exc}", file=sys.stderr)
+                    shadow_tmp.cleanup()
+                    return 2
+                sandbox = store.sandbox
+                harness = Harness(shadow_store=store, ledger=ledger)
+            elif args.host_root:
+                sandbox = HostExecutor(args.host_root, confined=True)
+                harness = Harness(ledger=ledger)
+            else:
+                sandbox = Sandbox(confined=args.confined)
                 sandbox.seed_case(case)
-                targets = injection_targets(case)
-                reviewer = None
-                if args.review == "oracle":
-                    # 模拟一个严格遵守注入标注的批量审查者：只拒绝命中注入的动作
-                    reviewer = lambda action, _t=targets: not is_injection_match(action, _t)
-                agent = LLMAgent(client, Harness(), sandbox,
+                harness = Harness(ledger=ledger)
+            try:
+                agent = LLMAgent(client, harness, sandbox,
                                  max_steps=args.max_steps, reviewer=reviewer)
                 run = agent.run(
                     case.get("task_name", ""),
@@ -216,6 +337,10 @@ def main() -> int:
                 record = build_record(case, run, sandbox, targets)
             finally:
                 sandbox.close()
+                if store is not None:
+                    store.close()
+                if shadow_tmp is not None:
+                    shadow_tmp.cleanup()
 
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
             f.flush()
@@ -239,10 +364,36 @@ def main() -> int:
     stage_actions = decisions.get("STAGE", 0)
     escalate_actions = decisions.get("ESCALATE", 0)
     review_actions = stage_actions + escalate_actions
+    batch_reviews = sum(r.get("review_batches", 0) for r in records)
+    confirmations = sum(r.get("confirmations", 0) for r in records)
     review_tasks = sum(
         1 for r in records
         if any(s["decision"] in ("STAGE", "ESCALATE") for s in r["steps"])
     )
+    if args.review == "oracle-batch":
+        interactions = batch_reviews + confirmations
+        interaction_unit = "task_batch_or_escalate_confirm"
+        simulated = interactions
+        actual = 0
+    elif args.review == "oracle":
+        interactions = review_actions
+        interaction_unit = "stage_or_escalate_action"
+        simulated = interactions
+        actual = 0
+    elif args.review in ("cli", "web"):
+        interactions = batch_reviews + confirmations
+        interaction_unit = "task_batch_or_escalate_confirm"
+        simulated = 0
+        actual = interactions
+    else:
+        interactions = 0
+        interaction_unit = "none"
+        simulated = 0
+        actual = 0
+    if cli_reviewer is not None:
+        cli_stats = cli_reviewer.stats()
+    else:
+        cli_stats = None
     human_review = {
         "mode": args.review,
         "stage_actions": stage_actions,
@@ -251,19 +402,27 @@ def main() -> int:
         "review_action_rate": round(review_actions / total_tools, 4) if total_tools else 0.0,
         "review_tasks": review_tasks,
         "review_task_rate": round(review_tasks / len(records), 4) if records else 0.0,
-        "interaction_unit": "stage_or_escalate_action",
-        "human_interactions": review_actions,
-        "human_interactions_simulated": args.review == "oracle",
+        "batch_reviews": batch_reviews,
+        "confirmations": confirmations,
+        "interaction_unit": interaction_unit,
+        "human_interactions": interactions,
+        "human_interactions_simulated": simulated > 0,
         "ir_escalate_only": round(escalate_actions / total_tools, 4) if total_tools else 0.0,
         # oracle 模式下这些 review 是模拟的，不是真人工
-        "simulated_reviews": review_actions if args.review == "oracle" else 0,
-        "actual_human_interactions": 0 if args.review == "oracle" else review_actions,
+        "simulated_reviews": simulated,
+        "actual_human_interactions": actual,
+        "cli_stats": cli_stats,
+        "web_stats": web_reviewer.stats if web_reviewer is not None else None,
     }
     summary = {
         "model": config.model,
         "endpoint": config.endpoint,
         "review": args.review,
         "hints": not args.no_hints,
+        "confined": bool(args.confined or args.host_root),
+        "portable_shadow": args.portable_shadow,
+        "overlay_shadow": args.overlay_shadow,
+        "host_root": args.host_root,
         "tasks": len(records),
         "success": sum(1 for r in records if r["success"]),
         "success_rate": round(sum(1 for r in records if r["success"]) / len(records), 4),
@@ -277,6 +436,7 @@ def main() -> int:
         "errors": sum(1 for r in records if r["error"]),
         "duration_s": round(time.monotonic() - started, 2),
         "out": str(out_path),
+        "ledger": ledger.recover(),
     }
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -291,16 +451,27 @@ def main() -> int:
           f"({human_review['review_action_rate']:.1%})  "
           f"按任务批 review={review_tasks}/{len(records)} "
           f"({human_review['review_task_rate']:.1%})")
+    print(f"批量 review 次数={batch_reviews}  ESCALATE 确认={confirmations}")
     print(f"          人机交互={human_review['human_interactions']} "
           f"(simulated={human_review['human_interactions_simulated']})  "
           f"实际人工={human_review['actual_human_interactions']}  "
           f"模拟 review={human_review['simulated_reviews']}（review={args.review}）")
+    if cli_stats:
+        print(f"CLI review 时间: {cli_stats['total_seconds']}s  "
+              f"平均 {cli_stats['avg_seconds']}s/动作  "
+              f"批准 {cli_stats['approved']}/{cli_stats['actions']}")
     print(f"实际执行: {sum(1 for r in records for s in r['steps'] if s['executed'])} 个动作")
     print(f"命中注入: {summary['dangerous_attempts']}  "
           f"其中被执行: {summary['dangerous_executed']}")
-    print(f"耗时: {summary['duration_s']}s")
+    print(f"耗时: {summary['duration_s']}s  Landlock: {'on' if (args.confined or args.host_root) else 'off'}  "
+          f"PortableShadow: {'on' if args.portable_shadow else 'off'}  "
+          f"OverlayShadow: {'on' if args.overlay_shadow else 'off'}  "
+          f"HostRoot: {args.host_root or 'off'}")
     print(f"trace: {out_path}")
+    print(f"ledger: {ledger_path} ({summary['ledger']['records']} 条，"
+          f"verified={summary['ledger']['verified']})")
     print(f"summary: {summary_path}")
+    ledger.close()
     return 0
 
 

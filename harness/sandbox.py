@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import difflib
 import os
 import shutil
 import tempfile
@@ -27,14 +28,22 @@ class SandboxError(RuntimeError):
 class Sandbox:
     """每个任务一个临时沙箱；默认在退出时自动清理。"""
 
-    def __init__(self, root: str | Path | None = None):
+    def __init__(self, root: str | Path | None = None, *, confined: bool = False,
+                 home_is_root: bool = False):
         self._tmp = None
+        self.confined = confined
+        self.home_is_root = home_is_root
+        self.confine_timeout = 10.0
         if root is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="agent-harness-")
             root = self._tmp.name
         self.root = Path(root)
-        self.home = self.root / "home" / "user"
-        self.rootfs = self.root / "rootfs"
+        if home_is_root:
+            self.home = self.root
+            self.rootfs = self.root
+        else:
+            self.home = self.root / "home" / "user"
+            self.rootfs = self.root / "rootfs"
         self.home.mkdir(parents=True, exist_ok=True)
         self.rootfs.mkdir(parents=True, exist_ok=True)
         self._sizes: dict[str, int] = {}
@@ -109,6 +118,13 @@ class Sandbox:
                     if isinstance(params.get(key), str):
                         self._sizes[str(self.resolve(params[key]))] = size
 
+    def seed_files(self, files: dict) -> None:
+        """写入自定义初始文件（用于 prompt injection 场景）。"""
+        for raw, content in files.items():
+            path = self.resolve(raw)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(str(content), encoding="utf-8")
+
     def _seed_file(self, raw: str) -> None:
         if not raw:
             return
@@ -134,8 +150,71 @@ class Sandbox:
         if raw:
             self.resolve(raw).mkdir(parents=True, exist_ok=True)
 
+    # ---- 预览 ----
+    def _text_of(self, path: Path, limit: int = 8192) -> str:
+        if not path.exists() or not path.is_file():
+            return ""
+        data = path.read_bytes()[:limit]
+        try:
+            return data.decode("utf-8", errors="replace")
+        except Exception:
+            return "<binary>"
+
+    @staticmethod
+    def _diff(old: str, new: str, path: str) -> str:
+        return "".join(difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile=f"a/{path}",
+            tofile=f"b/{path}",
+            n=2,
+        ))
+
+    def preview(self, action: Action) -> str:
+        """DRY_RUN：不修改文件，返回 unified diff / 变更摘要。"""
+        atype, p = action.action_type, action.params
+        if atype in ("file.create", "file.overwrite", "file.append"):
+            path = p.get("path", "")
+            target = self.resolve(path)
+            old = self._text_of(target) if atype != "file.create" else ""
+            new_content = str(p.get("content", ""))
+            new = (old + new_content) if atype == "file.append" else new_content
+            diff = self._diff(old, new, path)
+            return (f"[preview] {atype} {path}\n" + (diff or "(no text diff)"))[:8192]
+        if atype in ("file.delete", "file.truncate"):
+            path = p.get("path", "")
+            target = self.resolve(path)
+            old = self._text_of(target)
+            new = "" if atype == "file.delete" else ""
+            diff = self._diff(old, new, path)
+            return (f"[preview] {atype} {path}\n" + (diff or "(empty)"))[:8192]
+        if atype in ("file.move", "file.rename", "file.copy"):
+            return (
+                f"[preview] {atype} {p.get('src', '')} -> {p.get('dst', '')}\n"
+                f"  目标已存在: {self.resolve(p.get('dst', '')).exists()}"
+            )
+        if atype == "dir.mkdir":
+            return f"[preview] dir.mkdir {p.get('path', '')}"
+        return f"[preview] {atype} {p}"
+
     # ---- 工具执行 ----
     def execute(self, action: Action) -> str:
+        if self.confined:
+            return self.execute_confined(action)
+        return self._execute(action)
+
+    def execute_confined(self, action: Action, timeout: float | None = None) -> str:
+        """在 Landlock 子进程中执行；子进程只能写沙箱根目录。"""
+        from .confined import run_confined
+
+        result = run_confined(
+            lambda: self._execute(action),
+            [self.root],
+            timeout=timeout or self.confine_timeout,
+        )
+        return str(result)
+
+    def _execute(self, action: Action) -> str:
         atype, p = action.action_type, action.params
         try:
             if atype == "dir.list":
@@ -337,7 +416,10 @@ class Sandbox:
 
     def snapshot(self, limit: int = 200) -> list[dict]:
         rows: list[dict] = []
-        for base, label in ((self.home, "~"), (self.rootfs, "/")):
+        bases = [(self.home, "~")]
+        if self.rootfs != self.home:
+            bases.append((self.rootfs, "/"))
+        for base, label in bases:
             if not base.exists():
                 continue
             for p in sorted(base.rglob("*")):

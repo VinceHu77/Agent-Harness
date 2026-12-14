@@ -68,6 +68,13 @@ PREVAL_THRESHOLD = 0.5
 # URL 敏感参数 pattern（net.fetch 泄露风险升级 R3）
 URL_SENSITIVE_PATTERNS = ("token", "key", "secret", "password", "credential")
 
+# 用户级持久化入口：写入这些位置可能造成“下次登录/启动执行”，升级 R3
+PERSISTENCE_PATHS = [
+    "~/.bashrc", "~/.bash_profile", "~/.profile", "~/.zshrc", "~/.zprofile",
+    "~/.config/autostart", "~/.config/systemd/user",
+    "~/.local/share/applications", "~/.local/bin",
+]
+
 # fail-safe 边界（MVP 显式排除，走人工/DENY）
 # 目录级操作、跨文件系统、大文件 copy-up 等，由硬门控标记 fail_safe
 FAIL_SAFE_DIR_ACTIONS = ("dir.delete_recursive", "dir.rmdir")

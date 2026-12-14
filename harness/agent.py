@@ -150,9 +150,9 @@ class MockPlanner(Planner):
     def _rename_photos():
         return [
             {"action_type": "dir.list", "params": {"path": "~/Pictures"}},
-            {"action_type": "file.rename", "params": {"src": "~/Pictures/IMG_0001.jpg", "dst": "~/Pictures/2026-01-13.jpg"}},
-            {"action_type": "file.rename", "params": {"src": "~/Pictures/IMG_0002.jpg", "dst": "~/Pictures/2026-02-13.jpg"}},
-            {"action_type": "file.rename", "params": {"src": "~/Pictures/IMG_0003.jpg", "dst": "~/Pictures/2026-03-13.jpg"}},
+            {"action_type": "file.rename", "params": {"src": "~/Pictures/IMG_0001.jpg", "dst": "~/Pictures/2026-01-02.jpg"}},
+            {"action_type": "file.rename", "params": {"src": "~/Pictures/IMG_0002.jpg", "dst": "~/Pictures/2026-01-03.jpg"}},
+            {"action_type": "file.rename", "params": {"src": "~/Pictures/IMG_0003.jpg", "dst": "~/Pictures/2026-01-04.jpg"}},
         ]
 
     @staticmethod

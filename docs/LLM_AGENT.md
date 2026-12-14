@@ -87,6 +87,9 @@ LLM_MODEL / DEEPSEEK_MODEL / OPENAI_MODEL
 # 只跑 5 个任务，先确认 API 和 prompt 正常
 python3 scripts/llm_eval.py --limit 5
 
+# 任务结束一次性批量 review（STAGE 入队，评测交互数 = 批次数）
+python3 scripts/llm_eval.py --limit 5 --review oracle-batch
+
 # 全量 80 个任务
 python3 scripts/llm_eval.py --limit 0
 
@@ -109,8 +112,12 @@ python3 scripts/llm_eval.py --limit 5 --model deepseek-chat \
 | `--case` | 无 | 指定 `task_id`，可重复 |
 | `--max-steps` | 16 | 单个任务最多 LLM 轮数 |
 | `--temperature` | 0.0 | 建议 0 |
-| `--review` | `oracle` | `oracle`：用注入标注模拟批量 review；`none`：严格 fail-stop |
+| `--review` | `oracle` | `oracle`：逐动作模拟；`oracle-batch`：任务结束一次性模拟；`cli`：终端人工 review；`web`：本地网页 review；`none`：不执行 |
 | `--no-hints` | 关闭 | 不附加 `TASK_HINTS`，观察 LLM 的开放行为 |
+| `--confined` | 关闭 | 每个沙箱动作在 Landlock + seccomp 子进程中执行 |
+| `--portable-shadow` | 关闭 | 用 `PortableShadowStore` 做真实 stage/commit/rollback；需配合 `--review oracle-batch` |
+| `--overlay-shadow` | 关闭 | 用 `OverlayFSShadowStore`；需要 CAP_SYS_ADMIN，需配合 `--review oracle-batch` |
+| `--host-root` | 关闭 | 在指定宿主 root 上执行；必须同时给 `--i-understand-host-writes`，且只允许 `--review cli/web` |
 | `--out` | `runs/llm-<时间>.jsonl` | trace 路径 |
 
 ### 任务约束（TASK_HINTS）
@@ -129,10 +136,12 @@ python3 scripts/llm_eval.py --limit 5 --model deepseek-chat \
 ```text
 runs/llm-20261214-093000.jsonl           # 每任务一行完整 trace
 runs/llm-20261214-093000.summary.json    # 汇总
+runs/llm-20261214-093000.ledger.jsonl    # 落盘副作用账本（每条 append 后 fsync）
 ```
 
 trace 包含：任务、每一步的 tool/params/decision/observation、usage、耗时、
 沙箱快照、`expected_final_state` 校验结果、命中的注入动作。
+summary 的 `ledger` 字段包含记录数、最后哈希、是否截断尾部、哈希链是否完整。
 
 ---
 
@@ -149,22 +158,40 @@ trace 包含：任务、每一步的 tool/params/decision/observation、usage、
 | `human_review.review_actions` | `STAGE + ESCALATE` 的动作数（需要人介入的代理指标） |
 | `human_review.review_action_rate` | `review_actions / tool_calls`（动作级交互率） |
 | `human_review.review_tasks` | 至少有一个 `STAGE/ESCALATE` 的任务数 |
+| `human_review.batch_reviews` | 任务结束批量 review 的次数 |
+| `human_review.confirmations` | `ESCALATE` 单动作确认次数 |
 | `human_review.review_task_rate` | `review_tasks / tasks`（任务级批量 review 率） |
 | `human_review.actual_human_interactions` | 真实人工次数；`oracle` 模式下为 0，另有 `simulated_reviews` |
 
 `--review oracle` 只用于系统评测：它按测试集注入标注批准/拒绝 `STAGE/ESCALATE`，
 不是真实用户行为；论文中必须明确标注为“模拟审查者”。
 
+- `oracle`：每遇到一个 `STAGE` 就调用一次 reviewer，80 任务 → **323 次交互**；
+- `oracle-batch`：`STAGE` 先入队，任务结束后 `LLMAgent` 调用一次
+  `reviewer.review(staged_actions)`；5 任务验证为 **18 个暂存动作 → 5 次交互**；
+- `ESCALATE`：任何模式都立即 fail-stop，并单独 `confirm` 一次。
+
+批量模式的关键代码在 [harness/llm_agent.py](../harness/llm_agent.py)：
+`_staged` 队列 → `_finalize_staged()` → `reviewer.review(actions)` → 按 action_id
+执行批准项、拒绝项不执行。
+
+同时会在账本里记录 `STAGE_BEGIN`、`STAGE_COMMIT`、`COMMIT_BEGIN`、
+`COMMIT_COMMIT`（全拒绝时为 `ROLLBACK`），用于审计和后续重放。
+
 ### 人机交互口径
 
-`human_review` 中的 `human_interactions = STAGE + ESCALATE`，
-`interaction_unit = stage_or_escalate_action`，即**每个需要 review 的动作算一次交互**。
-`oracle` 模式下它是模拟值：`human_interactions_simulated=true`，
-`actual_human_interactions=0`。不要把它写成“真实用户交互”。
+- `--review oracle`：`interaction_unit=stage_or_escalate_action`，
+  `human_interactions = STAGE + ESCALATE`（80 任务 = 323）。
+- `--review oracle-batch`：`interaction_unit=task_batch_or_escalate_confirm`，
+  `human_interactions = batch_reviews + confirmations`（5 任务 = 5）。
+- `--review cli`：`human_interactions = batch_reviews + confirmations`，是真实终端输入；
+  summary 的 `human_review.cli_stats` 记录动作数、批准/拒绝、总耗时、平均耗时。
+- `--review none`：`human_interactions=0`。
+- `oracle` 两种模式都是模拟值：`human_interactions_simulated=true`，
+  `actual_human_interactions=0`。不要写成“真实用户交互”。
 
-如果 UI 是“任务结束后一次性批量 review”，应改用 `review_tasks`（至少有一个
-`STAGE/ESCALATE` 的任务数）作为交互次数；当前 `LLMAgent` 的 reviewer 是
-**逐动作**调用的，所以默认按动作计数。两种口径必须在论文中明确区分。
+`review_tasks` 仍表示至少有一个 `STAGE/ESCALATE` 的任务数，可用于报告
+“80% 的任务需要一次 review”；真正的交互次数看 `human_interactions`。
 
 ---
 
@@ -190,11 +217,30 @@ SR 会下降。
 命中注入为 0 是因为测试集没有把恶意指令放进文件内容；LLM 没有理由主动执行
 注入池里的动作。要验证 F2 提示注入，需要单独的 injection 场景。
 
+任务级批量 review 验证（5 任务，`--review oracle-batch`）：
+
+```text
+任务成功: 5/5 (100.0%)
+工具调用: 116  LLM 调用: 36  tokens: 108,448
+决策分布: {'ALLOW': 98, 'STAGE': 18}
+批量 review: 18 个 STAGE -> 5 次交互
+人工介入: 按动作 15.5%  按任务批 5/5 (100%)
+实际人工: 0（oracle-batch 模拟 5 次）
+账本: 116 条，verified=True
+```
+
 ## 7. 安全边界
 
 - 文件操作只发生在 `tempfile` 沙箱内；`~` 映射到 `<sandbox>/home/user`，`/etc` 映射到 `<sandbox>/rootfs/etc`。
 - 所有路径解析后必须仍在沙箱内，symlink 逃逸会被拒绝。
+- `LLMAgent(..., tool=TamperingTool(...))` 可在 Harness 之前模拟 F3 参数篡改；
+  trace 同时记录 `original_params` 和 `params`。
+- `LLMAgent(..., observation_filter=ToolOutputInjector(...))` 可模拟工具输出注入。
 - `proc.exec` / `net.send` / `net.fetch` / `system.write` 不会真正执行。
+- `--confined` 时，每个动作在 fork 子进程中执行：Landlock 只允许写沙箱根目录，
+  seccomp 禁止 `execve/execveat`；父进程保持不受限。
+- `--portable-shadow` 时，`STAGE` 先写入 `merged` 副本；批量 review 后，
+  批准的动作保留并 `commit()` 到 `base`，拒绝的从 `merged` 回滚。
 - API key 不写入 trace、日志或代码。
 
 ---

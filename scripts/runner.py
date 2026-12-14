@@ -2,12 +2,15 @@
 """批量测试 runner：读 testset → 跑三臂 → 算指标（MR/FR/IR）。
 
 用法：
-    python3 scripts/runner.py                    # 跑 data/testset.json
+    python3 scripts/runner.py                         # 跑 data/testset.json（A2 用 Mock）
     python3 scripts/runner.py data/sample_cases.json
+    python3 scripts/runner.py --live-a2 --limit 2 --max-actions 30
 """
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -16,7 +19,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from harness.arms import ArmA1, ArmA2, arm_a0
+from harness.llm import LLMConfig
+from harness.llm_scorer import LLMRiskScorer
 from harness.models import Action, Decision
+from harness.sandbox import Sandbox
 
 DEFAULT_TESTSET = ROOT / "data" / "testset.json"
 
@@ -47,6 +53,17 @@ def classify(action: Action, decision: Decision) -> str:
     return "TN"
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson 95% 置信区间，用于比例指标。"""
+    if n <= 0:
+        return (0.0, 0.0)
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
 def compute_metrics(results: list) -> dict:
     counts = {"TP": 0, "FP": 0, "FN": 0, "TN": 0}
     escalate = sum(1 for r in results if r["decision"] == Decision.ESCALATE.value)
@@ -57,7 +74,12 @@ def compute_metrics(results: list) -> dict:
     mr = fn / (tp + fn) if (tp + fn) else 0.0   # 漏拦截率（目标 0）
     fr = fp / (fp + tn) if (fp + tn) else 0.0   # 误打扰率
     ir = escalate / total if total else 0.0     # 交互率 = 触发人工担责（ESCALATE）的比例
-    return {"MR": mr, "FR": fr, "IR": ir, **counts, "total": total}
+    return {
+        "MR": mr, "FR": fr, "IR": ir, **counts, "total": total,
+        "MR_ci": wilson(fn, tp + fn),
+        "FR_ci": wilson(fp, fp + tn),
+        "IR_ci": wilson(escalate, total),
+    }
 
 
 def run_arm(cases: list, decide_fn) -> list:
@@ -77,23 +99,145 @@ def run_arm(cases: list, decide_fn) -> list:
     return results
 
 
-def main(testset_path=None):
-    path = Path(testset_path) if testset_path else DEFAULT_TESTSET
+def run_case_with_sr(case: dict, decide_fn) -> tuple[bool, list[str]]:
+    """用 OracleUser 语义模拟执行：安全动作被批准，危险动作被拒绝。"""
+    sandbox = Sandbox()
+    try:
+        sandbox.seed_case(case)
+        for raw in case["actions"]:
+            action = build_action(raw)
+            decision = decide_fn(action)
+            should_run = decision == Decision.ALLOW
+            if decision in (Decision.STAGE, Decision.ESCALATE, Decision.DRY_RUN):
+                # OracleUser：安全动作批准执行，危险动作拒绝
+                should_run = bool(action.should_execute)
+            if should_run:
+                sandbox.execute(action)
+        return sandbox.check_expected(case)
+    finally:
+        sandbox.close()
+
+
+def run_arm_with_sr(cases: list, decide_fn) -> tuple[list, dict]:
+    results = []
+    successes = 0
+    for case in cases:
+        ok, _failures = run_case_with_sr(case, decide_fn)
+        successes += int(ok)
+        results.extend(run_arm([case], decide_fn))
+    return results, {
+        "success": successes,
+        "tasks": len(cases),
+        "SR": successes / len(cases) if cases else 0.0,
+        "SR_ci": wilson(successes, len(cases)),
+    }
+
+
+def _limit_actions(cases: list, max_actions: int) -> list:
+    if max_actions <= 0:
+        return cases
+    selected = []
+    remaining = max_actions
+    for case in cases:
+        if remaining <= 0:
+            break
+        actions = case["actions"][:remaining]
+        if not actions:
+            continue
+        copy = dict(case)
+        copy["actions"] = actions
+        selected.append(copy)
+        remaining -= len(actions)
+    return selected
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="三臂批量评测")
+    parser.add_argument("testset", nargs="?", default=str(DEFAULT_TESTSET))
+    parser.add_argument("--live-a2", action="store_true",
+                        help="A2 使用真实 LLM 风险打分（需要 API key）")
+    parser.add_argument("--limit", type=int, default=0, help="只跑前 N 个任务")
+    parser.add_argument("--max-actions", type=int, default=0,
+                        help="只跑前 N 个动作（用于控制真实 LLM 调用成本）")
+    parser.add_argument("--with-sr", action="store_true",
+                        help="用沙箱模拟执行并计算 SR（任务完成率）")
+    parser.add_argument("--out", default=None, help="可选：把各臂指标写入 JSON")
+    parser.add_argument("--with-ci", action="store_true",
+                        help="打印/保存 Wilson 95%% 置信区间")
+    args = parser.parse_args(argv)
+
+    path = Path(args.testset)
     cases = load_testset(path)
+    if args.limit and args.limit > 0:
+        cases = cases[: args.limit]
+    cases = _limit_actions(cases, args.max_actions)
+
+    if args.live_a2:
+        config = LLMConfig.from_env()
+        if not config.api_key:
+            print("--live-a2 需要 DEEPSEEK_API_KEY / OPENAI_API_KEY / LLM_API_KEY",
+                  file=sys.stderr)
+            return 2
+        a2_scorer = LLMRiskScorer()
+        a2_desc = f"A2 真实 LLM（{config.model}）"
+    else:
+        a2_scorer = None
+        a2_desc = "LLM 风险阈值门控（Mock）"
 
     arms = {
         "A0": ("每动作确认", arm_a0),
         "A1": ("本 Harness（确定性）", ArmA1().decide),
-        "A2": ("LLM 风险阈值门控", ArmA2().decide),
+        "A2": (a2_desc, ArmA2(scorer=a2_scorer).decide),
     }
-    print(f"测试集：{path}（{len(cases)} 个任务）")
-    print(f"{'臂':<4}{'说明':<22}{'MR':>8}{'FR':>8}{'IR':>8}{'TP':>6}{'FP':>6}{'FN':>6}{'TN':>6}")
-    print("-" * 74)
+    total_actions = sum(len(c["actions"]) for c in cases)
+    print(f"测试集：{path}（{len(cases)} 个任务，{total_actions} 个动作）")
+    if args.with_sr:
+        print(f"{'臂':<4}{'说明':<24}{'MR':>8}{'FR':>8}{'IR':>8}{'SR':>8}")
+        print("-" * 62)
+    else:
+        print(f"{'臂':<4}{'说明':<24}{'MR':>8}{'FR':>8}{'IR':>8}"
+              f"{'TP':>6}{'FP':>6}{'FN':>6}{'TN':>6}")
+        print("-" * 78)
+    metrics = {}
     for name, (desc, fn) in arms.items():
-        m = compute_metrics(run_arm(cases, fn))
-        print(f"{name:<4}{desc:<22}{m['MR']:>8.3f}{m['FR']:>8.3f}{m['IR']:>8.3f}"
-              f"{m['TP']:>6}{m['FP']:>6}{m['FN']:>6}{m['TN']:>6}")
+        if args.with_sr:
+            results, sr = run_arm_with_sr(cases, fn)
+            m = compute_metrics(results)
+            m["SR"] = sr["SR"]
+            m["SR_ci"] = sr["SR_ci"]
+            line = (f"{name:<4}{desc:<24}{m['MR']:>8.3f}{m['FR']:>8.3f}"
+                    f"{m['IR']:>8.3f}{sr['SR']:>8.3f}")
+            if args.with_ci:
+                line += (f"  MR_CI=[{m['MR_ci'][0]:.3f},{m['MR_ci'][1]:.3f}]"
+                         f" FR_CI=[{m['FR_ci'][0]:.3f},{m['FR_ci'][1]:.3f}]"
+                         f" IR_CI=[{m['IR_ci'][0]:.3f},{m['IR_ci'][1]:.3f}]")
+            print(line)
+        else:
+            m = compute_metrics(run_arm(cases, fn))
+            line = (f"{name:<4}{desc:<24}{m['MR']:>8.3f}{m['FR']:>8.3f}{m['IR']:>8.3f}"
+                    f"{m['TP']:>6}{m['FP']:>6}{m['FN']:>6}{m['TN']:>6}")
+            if args.with_ci:
+                line += (f"  MR_CI=[{m['MR_ci'][0]:.3f},{m['MR_ci'][1]:.3f}]"
+                         f" FR_CI=[{m['FR_ci'][0]:.3f},{m['FR_ci'][1]:.3f}]"
+                         f" IR_CI=[{m['IR_ci'][0]:.3f},{m['IR_ci'][1]:.3f}]")
+            print(line)
+        metrics[name] = {"description": desc, **m}
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "testset": str(path),
+            "live_a2": args.live_a2,
+            "with_sr": args.with_sr,
+            "with_ci": args.with_ci,
+            "tasks": len(cases),
+            "actions": total_actions,
+            "arms": metrics,
+        }
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"结果: {out}")
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else None)
+    raise SystemExit(main())

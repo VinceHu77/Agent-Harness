@@ -15,7 +15,7 @@ class Scheduler:
         (RiskLevel.R1, "low"): Decision.ALLOW,
         (RiskLevel.R1, "high"): Decision.DRY_RUN,
         (RiskLevel.R2, "low"): Decision.STAGE,
-        (RiskLevel.R2, "high"): Decision.STAGE,
+        (RiskLevel.R2, "high"): Decision.ESCALATE,
     }
 
     def route(self, risk_level: RiskLevel, preval_band: str = None,

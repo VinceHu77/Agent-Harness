@@ -17,7 +17,8 @@ class Harness:
         self.preval = PreVal()
         self.scheduler = Scheduler()
         self.shadow_store = shadow_store or MockShadowStore()
-        self.ledger = ledger or Ledger()
+        # 不能用 `ledger or Ledger()`：空 Ledger 的 __len__ 为 0，会被当成 falsy
+        self.ledger = ledger if ledger is not None else Ledger()
 
     def process(self, action: Action) -> Decision:
         """对单个动作做完整决策，返回四档出口之一。"""
