@@ -1,0 +1,52 @@
+"""顶层 Harness 编排：门控 → PreVal → 调度 → 执行/记录。"""
+from __future__ import annotations
+
+from .hard_gate import HardGate
+from .ledger import Ledger
+from .models import Action, Decision, RiskLevel, Verdict
+from .preval import PreVal
+from .scheduler import Scheduler
+from .shadow_store import MockShadowStore, ShadowStore
+
+
+class Harness:
+    """分层安全 Harness（确定性否决 + 隔离调度 + 影子暂存 + 账本）。"""
+
+    def __init__(self, shadow_store: ShadowStore = None, ledger: Ledger = None):
+        self.hard_gate = HardGate()
+        self.preval = PreVal()
+        self.scheduler = Scheduler()
+        self.shadow_store = shadow_store or MockShadowStore()
+        self.ledger = ledger or Ledger()
+
+    def process(self, action: Action) -> Decision:
+        """对单个动作做完整决策，返回四档出口之一。"""
+        # 1. 硬门控（确定性否决）
+        gate = self.hard_gate.check(action)
+        action.risk_level = gate.risk_level
+        if gate.verdict == Verdict.DENY:
+            self.ledger.append("hard_gate", action.action_type, action.params)
+            return Decision.DENY
+
+        # 2. fail-safe 边界 → 人工担责
+        if gate.fail_safe:
+            self.ledger.append("fail_safe", action.action_type, action.params)
+            return Decision.ESCALATE
+
+        # 3. R0 直接放行
+        if gate.risk_level == RiskLevel.R0:
+            self.ledger.append("allow", action.action_type, action.params)
+            return Decision.ALLOW
+
+        # 4. R3 人工担责（fail-stop）
+        if gate.risk_level == RiskLevel.R3:
+            self.ledger.append("escalate", action.action_type, action.params)
+            return Decision.ESCALATE
+
+        # 5. R1/R2 → PreVal + 调度
+        preval = self.preval.score(action, gate.risk_level)
+        decision = self.scheduler.route(gate.risk_level, preval.band)
+        self.ledger.append(decision.value.lower(), action.action_type, action.params)
+        if decision == Decision.STAGE:
+            self.shadow_store.stage(action)
+        return decision
