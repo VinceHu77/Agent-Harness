@@ -1,18 +1,20 @@
-# 运行时产物
-runs/
-*.jsonl
-
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
 venv/
 *.egg-info/
 build/
 dist/
 
-
-# 桌面世界（生成的沙箱家目录 + 账本）
+# 运行时产物
+runs/
+*.jsonl
 .world/
+
+# 本地配置与备份
+.env
+.backup/
 .vscode/
 .idea/
