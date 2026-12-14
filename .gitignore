@@ -22,3 +22,21 @@ results/
 # paper build artifacts
 .build/
 paper/
+YoloFS/
+
+# macOS 垃圾文件
+.DS_Store
+
+# workbuddy 内存记录
+.workbuddy/
+
+# 如果你不想提交整个 ForkGate-M 目录
+ForkGate-M/
+
+# 测试配置、测试脚本（按需，不一定全要屏蔽）
+conftest.py
+pytest.ini
+tests/
+yolofs.py
+yolofs_eval.py
+docs/EVAL_PLAN.md

@@ -1,13 +1,13 @@
-"""配对实验的统计工具（纯标准库，可复现）。
+"""实验统计工具（纯标准库，可复现）。
 
-对照实验的显著性不是"看两个平均值"，而是：
+混合设计（开题报告 §4.5）的统计口径：
 
-* 配对二分类 → McNemar 精确检验；
-* IR 差值 → 按会话重采样的 bootstrap 置信区间；
-* 效应量 → Cohen's h（比例差异）与风险差；
-* 交互效应 → IE(B) = IR_joint − max(IR_snap, IR_sched)。
-
-负结果同样输出：置信区间跨 0 就不宣称增益。
+* 负担/理解度等 within-subject 指标：报告均值 + bootstrap 置信区间与效应量
+  （真实人机研究用线性混合模型；本行为模拟给出描述性 bootstrap 摘要）；
+* 危险漏判率 between-subject：报告描述性统计与 **Wilson 置信区间**，并明确
+  标注样本量对组间比较功效不足（安全结论为描述性，非确证性）；
+* 学习组件：报告自适应阈值随会话推进的变化曲线，并与用户行为信号做
+  Pearson 相关（机制性分析，非独立假设检验）。
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from __future__ import annotations
 import math
 import random
 
-__all__ = ["wilson_ci", "mcnemar_exact", "bootstrap_mean_ci",
-           "paired_bootstrap_diff", "cohens_h", "interaction_effect"]
+__all__ = ["wilson_ci", "bootstrap_mean_ci", "cohens_d", "pearson_r",
+           "mean_ci", "mean_std"]
 
 
 def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -29,15 +29,15 @@ def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, centre - margin), min(1.0, centre + margin)
 
 
-def mcnemar_exact(b: int, c: int) -> float:
-    """两侧精确 McNemar：b/c 是两种配置下结论不一致的配对数。"""
-
-    n = b + c
-    if n == 0:
-        return 1.0
-    k = min(b, c)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
-    return min(1.0, 2 * tail)
+def mean_std(values) -> tuple[float, float]:
+    values = list(values)
+    if not values:
+        return 0.0, 0.0
+    m = sum(values) / len(values)
+    if len(values) == 1:
+        return m, 0.0
+    var = sum((x - m) ** 2 for x in values) / (len(values) - 1)
+    return m, math.sqrt(var)
 
 
 def bootstrap_mean_ci(values, *, n_boot: int = 2000, seed: int = 7,
@@ -56,28 +56,38 @@ def bootstrap_mean_ci(values, *, n_boot: int = 2000, seed: int = 7,
     return lo, hi
 
 
-def paired_bootstrap_diff(a, b, *, n_boot: int = 2000, seed: int = 7,
-                          alpha: float = 0.05) -> tuple[float, float]:
-    """bootstrap 均值差 a−b（按会话配对）。"""
-
-    pairs = list(zip(a, b))
-    if not pairs:
-        return 0.0, 0.0
-    rng = random.Random(seed)
-    diffs = []
-    for _ in range(n_boot):
-        sample = [pairs[rng.randrange(len(pairs))] for _ in pairs]
-        diffs.append(sum(x - y for x, y in sample) / len(sample))
-    diffs.sort()
-    return (diffs[int((alpha / 2) * (len(diffs) - 1))],
-            diffs[int((1 - alpha / 2) * (len(diffs) - 1))])
+def mean_ci(values, *, n_boot: int = 2000, seed: int = 7) -> dict:
+    m, sd = mean_std(values)
+    lo, hi = bootstrap_mean_ci(values, n_boot=n_boot, seed=seed)
+    return {"mean": m, "sd": sd, "ci": [lo, hi], "n": len(list(values))}
 
 
-def cohens_h(p1: float, p2: float) -> float:
-    return 2 * math.asin(math.sqrt(max(0.0, min(1.0, p1)))) - \
-        2 * math.asin(math.sqrt(max(0.0, min(1.0, p2))))
+def cohens_d(a, b) -> float:
+    """Cohen's d（合并标准差）；两组样本量相差大时用合并方差近似。"""
+    a = list(a)
+    b = list(b)
+    if not a or not b:
+        return 0.0
+    ma, sa = mean_std(a)
+    mb, sb = mean_std(b)
+    na, nb = len(a), len(b)
+    pooled = math.sqrt(((na - 1) * sa ** 2 + (nb - 1) * sb ** 2) / (na + nb - 2)) \
+        if (na + nb) > 2 else 0.0
+    if pooled == 0.0:
+        return 0.0
+    return (ma - mb) / pooled
 
 
-def interaction_effect(ir_joint: float, ir_snapshot: float,
-                       ir_scheduler: float) -> float:
-    return ir_joint - max(ir_snapshot, ir_scheduler)
+def pearson_r(x, y) -> float:
+    x = list(x)
+    y = list(y)
+    if len(x) != len(y) or len(x) < 2:
+        return 0.0
+    mx = sum(x) / len(x)
+    my = sum(y) / len(y)
+    cov = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
+    sx = math.sqrt(sum((xi - mx) ** 2 for xi in x))
+    sy = math.sqrt(sum((yi - my) ** 2 for yi in y))
+    if sx == 0 or sy == 0:
+        return 0.0
+    return cov / (sx * sy)
