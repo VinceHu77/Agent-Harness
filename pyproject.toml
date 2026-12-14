@@ -7,6 +7,7 @@ name = "agent-harness"
 version = "0.1.0"
 description = "面向 Linux 桌面 Agent 的分层可靠性 Harness（研究原型）"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = []
 

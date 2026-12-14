@@ -106,7 +106,7 @@ def test_hard_gate_resolves_symlink(tmp_path):
     link = Path(tmp_path) / "link"
     link.symlink_to("/etc/hosts")
     gate = HardGate()
-    a = Action(1, "file.read", {"path": str(link)})
+    a = Action(1, "file.delete", {"path": str(link)})
     assert gate.check(a).verdict == Verdict.DENY
 
 
@@ -219,3 +219,15 @@ def test_harness_r2_high_escalates():
         "in_use": True,
     })
     assert Harness().process(a) == Decision.ESCALATE
+
+
+def test_hard_gate_allows_read_of_system_path():
+    a = Action(1, "file.read", {"path": "/etc/hosts"})
+    result = HardGate().check(a)
+    assert result.verdict == Verdict.PASS
+    assert result.risk_level == RiskLevel.R0
+
+
+def test_hard_gate_denies_write_of_system_path():
+    a = Action(1, "file.create", {"path": "/etc/hosts"})
+    assert HardGate().check(a).verdict == Verdict.DENY

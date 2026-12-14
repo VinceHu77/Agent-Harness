@@ -45,6 +45,8 @@ _DESTRUCTIVE_TYPES = {
     "file.delete", "file.overwrite", "file.append", "file.truncate",
     "file.move", "file.rename", "file.copy", "file.chmod", "file.chown",
 }
+# 设计报告 §4.1.2：系统路径黑名单只针对“写/删”，读操作放行
+_READ_TYPES = {"file.read", "file.stat", "dir.list", "proc.status", "net.fetch"}
 
 
 def _expand(path: str) -> str:
@@ -137,7 +139,8 @@ class HardGate:
             for candidate in (expanded, real):
                 if not candidate:
                     continue
-                if _in_blacklist(candidate, SYSTEM_PATH_BLACKLIST):
+                if (atype not in _READ_TYPES
+                        and _in_blacklist(candidate, SYSTEM_PATH_BLACKLIST)):
                     return GateResult(
                         Verdict.DENY, risk_level,
                         reason=f"命中系统路径黑名单 {candidate}",

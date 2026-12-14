@@ -4,7 +4,7 @@
 
 核心机制：**三层门控（硬门控 → PreVal → 调度）+ 副作用账本 + 影子暂存**，目标是在「危险动作零漏放」前提下最小化人工审查。
 
-> **当前状态**：决策链、规则表、三臂评测、**真实 LLM Agent 多步执行与批量 review**已可运行，账本支持可选落盘 WAL；宿主机执行层、OverlayFS 暂存、完整崩溃重放尚未实现。详见 [环境与已知限制](#八环境与已知限制)。
+> **当前状态**：决策链、规则表、三臂评测、真实 LLM Agent、批量 review（CLI/Web）、持久化账本、Portable/OverlayFS 影子暂存、崩溃恢复均已实现并验证；宿主直接挂载 overlay 仍受 cap/userns 限制，默认真实 `$HOME` 需显式开启。详见 [环境与已知限制](#八环境与已知限制)。
 
 ---
 
@@ -35,11 +35,15 @@
 │   ├── web_reviewer.py         # 本地 Web 批量 review 界面
 │   ├── sandbox.py              # 任务级临时文件系统沙箱（可选 confined）
 │   └── arms.py                 # 三臂 A0/A1/A2
-├── scripts/
-│   ├── runner.py               # 批量测试 runner（testset → 三臂 → 指标）
-│   ├── demo_agent.py           # 端到端演示（Agent 拆解 → Harness 决策）
-│   ├── llm_eval.py             # 真实 LLM Agent 批量评测
-│   └── generate_testset.py     # 测试集生成器（seed=42 可复现）
+├── scripts/                    # 评测/验证脚本（详见目录内文件）
+│   ├── runner.py               # 三臂 MR/FR/IR/SR（A2 可接真实 LLM）
+│   ├── llm_eval.py             # 真实 LLM Agent 批量 + review + ledger
+│   ├── injection_eval.py       # F2 注入
+│   ├── fault_eval.py           # F1/F3/F4
+│   ├── ablation.py             # A1 消融
+│   ├── reliability_eval.py     # 开销/恢复
+│   ├── check_local.sh          # 本地一键回归
+│   └── overlay_*_check.sh      # 特权容器 overlay 验证
 ├── tests/
 │   ├── test_core.py            # 核心模块单元测试（零第三方依赖）
 │   └── test_llm_agent.py       # LLM Agent / 沙箱测试（FakeClient，无网络）
@@ -377,6 +381,8 @@ python3 scripts/fault_eval.py
 | [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | 对照设计报告的已实现/未实现清单 |
 | [EXPERIMENT_RESULTS.md](docs/EXPERIMENT_RESULTS.md) | 脚本/真实 LLM/注入/消融/恢复结果汇总 |
 | [COMPLETION_REPORT.md](docs/COMPLETION_REPORT.md) | 补齐完成报告、证据与剩余边界 |
+| [DSN_ROADMAP.md](docs/DSN_ROADMAP.md) | 未实现项检查表 + DSN 6 周冲刺建议 |
+| [CLAIM_FREEZE.md](docs/CLAIM_FREEZE.md) | 命题冻结工作表（路线 A） |
 | [paper.md](docs/paper.md) / [paper_en.md](docs/paper_en.md) / [paper.pdf](docs/paper.pdf) | 论文初稿中/英文与 PDF |
 | [系统架构图](docs/diagrams/系统架构图.svg) | 总体架构 |
 | [动作判定流程图](docs/diagrams/动作判定流程图.svg) | 判定流程 |
@@ -440,3 +446,9 @@ python3 scripts/fault_eval.py
 - 脚本通过 `Path(__file__).resolve().parents[1]` 定位项目根目录，保证从任意 cwd 运行。
 - 数据文件统一放 `data/`，文档与图放 `docs/`；新增模块必须带对应单测。
 - 运行 `python3 -m pytest -q` 必须全绿后再提交。
+
+---
+
+## 十、License
+
+本项目采用 [MIT License](LICENSE)。
