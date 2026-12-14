@@ -9,6 +9,8 @@ dist/
 .pytest_cache/
 .coverage
 htmlcov/
+.env
+.backup/
 
 # 编辑器
 .vscode/
