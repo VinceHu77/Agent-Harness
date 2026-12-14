@@ -18,3 +18,7 @@ runs/
 .backup/
 .vscode/
 .idea/
+.cache/
+.slidep/
+.workbuddy/
+output/
