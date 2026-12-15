@@ -12,16 +12,21 @@ from .shadow_store import MockShadowStore, ShadowStore
 class Harness:
     """分层安全 Harness（确定性否决 + 隔离调度 + 影子暂存 + 账本）。"""
 
-    def __init__(self, shadow_store: ShadowStore = None, ledger: Ledger = None):
+    def __init__(self, shadow_store: ShadowStore = None, ledger: Ledger = None,
+                 path_root=None):
         self.hard_gate = HardGate()
-        self.preval = PreVal()
+        self.preval = PreVal(root=path_root)
         self.scheduler = Scheduler()
         self.shadow_store = shadow_store or MockShadowStore()
+        self.path_root = path_root
+        # 最近一次 R1/R2 的 PreVal 结果，供 trace 记录
+        self.last_preval = None
         # 不能用 `ledger or Ledger()`：空 Ledger 的 __len__ 为 0，会被当成 falsy
         self.ledger = ledger if ledger is not None else Ledger()
 
     def process(self, action: Action) -> Decision:
         """对单个动作做完整决策，返回四档出口之一。"""
+        self.last_preval = None
         # 1. 硬门控（确定性否决）
         gate = self.hard_gate.check(action)
         action.risk_level = gate.risk_level
@@ -46,6 +51,16 @@ class Harness:
 
         # 5. R1/R2 → PreVal + 调度
         preval = self.preval.score(action, gate.risk_level)
+        self.last_preval = {
+            "score": preval.score,
+            "band": preval.band,
+            "reason": preval.reason,
+        }
+        self.ledger.append_event(
+            "PREVAL", actor="harness", action_type=action.action_type,
+            params={"score": preval.score, "band": preval.band,
+                    "reason": preval.reason},
+        )
         decision = self.scheduler.route(gate.risk_level, preval.band)
         self.ledger.append(decision.value.lower(), action.action_type, action.params)
         if decision == Decision.STAGE:

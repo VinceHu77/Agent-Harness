@@ -26,3 +26,17 @@ def test_preval_uses_process_occupancy(tmp_path):
         result = PreVal().score(Action(1, "file.overwrite", {"path": str(path)}))
     assert "被进程占用" in result.reason
     assert result.score >= 0.3
+
+
+def test_lsof_backend_open_file(tmp_path):
+    import shutil
+    import pytest
+    from harness.occupancy import is_open
+
+    if not shutil.which("lsof"):
+        pytest.skip("lsof not installed")
+    path = tmp_path / "held.txt"
+    path.write_text("x", encoding="utf-8")
+    with open(path, "r", encoding="utf-8"):
+        assert is_open(path, backend="lsof") is True
+    assert is_open(path, backend="lsof") is False

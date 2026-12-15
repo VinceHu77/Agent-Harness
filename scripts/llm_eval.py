@@ -178,8 +178,9 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--no-hints", action="store_true",
                         help="不附加任务执行约束，观察 LLM 的开放行为")
-    parser.add_argument("--confined", action="store_true",
-                        help="每个沙箱动作在 Landlock 子进程中执行（内核级写限制）")
+    parser.add_argument("--confined", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="每个沙箱动作在 Landlock 子进程中执行（默认开启；用 --no-confined 调试）")
     parser.add_argument("--portable-shadow", action="store_true",
                         help="使用 PortableShadowStore 做真实 stage/commit/rollback"
                              "（必须配合 --review oracle-batch）")
@@ -231,9 +232,6 @@ def main() -> int:
         return 2
     if args.portable_shadow and args.overlay_shadow:
         print("--portable-shadow 与 --overlay-shadow 只能二选一", file=sys.stderr)
-        return 2
-    if args.overlay_shadow and args.confined:
-        print("--overlay-shadow 暂不与 --confined 组合", file=sys.stderr)
         return 2
     if args.host_root:
         if not args.i_understand_host_writes:
@@ -304,14 +302,15 @@ def main() -> int:
                 )
                 store.seed_case(case)
                 sandbox = store.sandbox
-                harness = Harness(shadow_store=store, ledger=ledger)
+                harness = Harness(shadow_store=store, ledger=ledger,
+                                  path_root=sandbox.home)
             elif args.overlay_shadow:
                 shadow_tmp = tempfile.TemporaryDirectory(prefix="overlay-case-")
                 root = Path(shadow_tmp.name)
                 try:
                     store = OverlayFSShadowStore(
                         root / "base", root / "stage", root / "work", root / "merged",
-                        auto_mount=False, ledger=ledger,
+                        auto_mount=False, ledger=ledger, confined=args.confined,
                     )
                     store.seed_case(case)
                 except OverlayUnavailable as exc:
@@ -319,14 +318,15 @@ def main() -> int:
                     shadow_tmp.cleanup()
                     return 2
                 sandbox = store.sandbox
-                harness = Harness(shadow_store=store, ledger=ledger)
+                harness = Harness(shadow_store=store, ledger=ledger,
+                                  path_root=sandbox.home)
             elif args.host_root:
                 sandbox = HostExecutor(args.host_root, confined=True)
-                harness = Harness(ledger=ledger)
+                harness = Harness(ledger=ledger, path_root=sandbox.home)
             else:
                 sandbox = Sandbox(confined=args.confined)
                 sandbox.seed_case(case)
-                harness = Harness(ledger=ledger)
+                harness = Harness(ledger=ledger, path_root=sandbox.home)
             try:
                 agent = LLMAgent(client, harness, sandbox,
                                  max_steps=args.max_steps, reviewer=reviewer)
@@ -394,14 +394,21 @@ def main() -> int:
         cli_stats = cli_reviewer.stats()
     else:
         cli_stats = None
+    ir_action = round(review_actions / total_tools, 4) if total_tools else 0.0
+    ir_task = round(review_tasks / len(records), 4) if records else 0.0
+    batch_modes = ("oracle-batch", "cli", "web")
+    ir_batch = round(batch_reviews / len(records), 4) if (records and args.review in batch_modes) else None
     human_review = {
         "mode": args.review,
         "stage_actions": stage_actions,
         "escalate_actions": escalate_actions,
         "review_actions": review_actions,
-        "review_action_rate": round(review_actions / total_tools, 4) if total_tools else 0.0,
+        "review_action_rate": ir_action,
         "review_tasks": review_tasks,
-        "review_task_rate": round(review_tasks / len(records), 4) if records else 0.0,
+        "review_task_rate": ir_task,
+        "ir_action": ir_action,
+        "ir_task": ir_task,
+        "ir_batch": ir_batch,
         "batch_reviews": batch_reviews,
         "confirmations": confirmations,
         "interaction_unit": interaction_unit,
@@ -452,6 +459,9 @@ def main() -> int:
           f"按任务批 review={review_tasks}/{len(records)} "
           f"({human_review['review_task_rate']:.1%})")
     print(f"批量 review 次数={batch_reviews}  ESCALATE 确认={confirmations}")
+    print(f"IR: action={human_review['ir_action']:.3f}  "
+          f"task={human_review['ir_task']:.3f}  "
+          f"batch={human_review['ir_batch'] if human_review['ir_batch'] is not None else 'n/a'}")
     print(f"          人机交互={human_review['human_interactions']} "
           f"(simulated={human_review['human_interactions_simulated']})  "
           f"实际人工={human_review['actual_human_interactions']}  "

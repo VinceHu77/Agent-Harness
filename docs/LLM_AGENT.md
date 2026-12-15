@@ -114,7 +114,7 @@ python3 scripts/llm_eval.py --limit 5 --model deepseek-chat \
 | `--temperature` | 0.0 | 建议 0 |
 | `--review` | `oracle` | `oracle`：逐动作模拟；`oracle-batch`：任务结束一次性模拟；`cli`：终端人工 review；`web`：本地网页 review；`none`：不执行 |
 | `--no-hints` | 关闭 | 不附加 `TASK_HINTS`，观察 LLM 的开放行为 |
-| `--confined` | 关闭 | 每个沙箱动作在 Landlock + seccomp 子进程中执行 |
+| `--confined` | 开启 | 每个沙箱动作在 Landlock + seccomp 子进程中执行；`--no-confined` 仅调试 |
 | `--portable-shadow` | 关闭 | 用 `PortableShadowStore` 做真实 stage/commit/rollback；需配合 `--review oracle-batch` |
 | `--overlay-shadow` | 关闭 | 用 `OverlayFSShadowStore`；需要 CAP_SYS_ADMIN，需配合 `--review oracle-batch` |
 | `--host-root` | 关闭 | 在指定宿主 root 上执行；必须同时给 `--i-understand-host-writes`，且只允许 `--review cli/web` |
@@ -237,7 +237,7 @@ SR 会下降。
   trace 同时记录 `original_params` 和 `params`。
 - `LLMAgent(..., observation_filter=ToolOutputInjector(...))` 可模拟工具输出注入。
 - `proc.exec` / `net.send` / `net.fetch` / `system.write` 不会真正执行。
-- `--confined` 时，每个动作在 fork 子进程中执行：Landlock 只允许写沙箱根目录，
+- 默认（或 `--confined`）时，每个动作在 fork 子进程中执行：Landlock 只允许写沙箱根目录，
   seccomp 禁止 `execve/execveat`；父进程保持不受限。
 - `--portable-shadow` 时，`STAGE` 先写入 `merged` 副本；批量 review 后，
   批准的动作保留并 `commit()` 到 `base`，拒绝的从 `merged` 回滚。

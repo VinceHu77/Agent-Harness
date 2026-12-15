@@ -13,7 +13,7 @@
 - 真实 LLM Agent 可以走完 `LLM → Harness → ShadowStore → Ledger` 全链路；
 - 80 任务真实 LLM + OverlayFS 已完成一次全量验证；
 - 本地非 API 回归 `./scripts/check_local.sh` 全绿；
-- 88 个单元/集成测试通过。
+- 98 个单元/集成测试通过。
 
 它仍不是“完整产品”：宿主直接 overlay、真人用户实验、桌面 GUI、eBPF 后端等属于环境/后续工作，已在 §5 明确列出。
 
@@ -110,7 +110,7 @@ python3 scripts/llm_eval.py --limit 5 --review web
 2. 真实 `$HOME` 的 host-root 实验（已有显式开关，未默认开启）。
 3. 真人任务完成率/审查时间实验（CLI/Web 计时工具已就绪）。
 4. 桌面 GUI（CLI/Web 已有）。
-5. eBPF/lsof 级占用感知（当前 /proc 扫描）。
+5. eBPF 级占用感知（当前默认 /proc；lsof 为可选后端）。
 6. 更弱模型/更强多轮注入（当前两个 DeepSeek 模型均拒绝注入）。
 7. 全量真实 A2/Overlay 的多次重复与统计功效。
 

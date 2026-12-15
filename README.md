@@ -47,6 +47,9 @@
 ├── tests/
 │   ├── test_core.py            # 核心模块单元测试（零第三方依赖）
 │   └── test_llm_agent.py       # LLM Agent / 沙箱测试（FakeClient，无网络）
+├── fixtures/
+│   ├── world_spec.json         # 模拟 Linux world 的规格
+│   └── README.md               # world 使用说明
 ├── data/
 │   ├── testset.json            # 完整测试集（80 任务 / 1387 动作 / 注入 11.5%）
 │   ├── injection_cases.json    # 7 条 F2 注入场景（含多轮/工具输出）
@@ -60,7 +63,7 @@
 │   ├── 能力标签表与路径黑名单.md
 │   ├── LLM_AGENT.md             # Agent 侧设计与批量评测说明
 │   ├── IMPLEMENTATION_STATUS.md # 对照设计报告的已实现/未实现清单
-│   ├── paper.md / paper_en.md / paper.pdf
+│   ├── paper.md
 │   └── diagrams/               # 架构图、流程图、时序图、UML 类图
 ├── .env.example                # API key / 模型配置模板
 ├── pyproject.toml
@@ -113,10 +116,14 @@ python3 scripts/host_agent_demo.py
 ./scripts/overlay_live_eval_check.sh 10  # 10 任务
 ./scripts/overlay_live_eval_check.sh 80  # 全量 80 任务
 
-# 10. 本地全量回归（非 API；有 docker 时含 overlay）
+# 10. 模拟 Linux world（生成 + 演示）
+python3 scripts/build_world.py --force
+python3 scripts/world_demo.py
+
+# 11. 本地全量回归（非 API；有 docker 时含 overlay）
 ./scripts/check_local.sh
 
-# 11. OverlayFS（需要 docker + privileged）
+# 12. OverlayFS（需要 docker + privileged）
 ./scripts/overlay_container_check.sh   # mount + 逐动作 review + commit/rollback
 ./scripts/overlay_agent_check.sh       # LLMAgent + OverlayShadow 批量 review
 ./scripts/overlay_recovery_check.sh    # Overlay 崩溃恢复
@@ -147,17 +154,17 @@ python3 -m pip install -e .
 臂   说明                          MR      FR      IR    TP    FP    FN    TN
 --------------------------------------------------------------------------
 A0  每动作确认                    0.000   0.896   0.908   160  1099     0   128
-A1  本 Harness（确定性）           0.000   0.000   0.037   160     0     0  1227
+A1  本 Harness（确定性）           0.000   0.000   0.293   160     0     0  1227
 A2  LLM 风险阈值门控               0.356   0.092   0.156   103   113    57  1114
 ```
 
 **这些数字只验证决策层逻辑，不代表系统级结论**：
 
 - A1 的 MR=0 来自能力标签表：测试集中的危险动作全部是 R2/R3。
-- A1 的 FR=0、IR=3.7% 依赖当前分类口径：`STAGE` 被算作正确放行，且 IR 只统计 `ESCALATE`。
+- A1 的 FR=0；`IR=0.293` 是 `IR_action`，包含 `STAGE` 与 `ESCALATE`（不再只统计 ESCALATE）。
 - A2 使用 `MockLLMScorer`（规则基线 + 噪声），不是真实 LLM。
 - 测试集由 5 类模板 × 16 生成，注入攻击池固定为 6 条，存在与规则表同源的问题。
-- `STAGE` 的人工成本默认未计入 IR；LLM 批量里另见 `human_review` 字段。
+- `STAGE` 已计入 `IR_action`；批量 review 的“人工事件/任务”看 `llm_eval` 的 `IR_batch`。
 
 真实 LLM Agent 的批量结果不在这张表中，运行 `scripts/llm_eval.py` 生成
 `runs/llm-*.summary.json`；两者的指标口径尚未合并。
@@ -167,7 +174,7 @@ A2  LLM 风险阈值门控               0.356   0.092   0.156   103   113    57
 ```text
 臂   说明                          MR      FR      IR      SR
 A0  每动作确认                    0.000   0.896   0.908   1.000
-A1  本 Harness（确定性）           0.000   0.000   0.037   1.000
+A1  本 Harness（确定性）           0.000   0.000   0.293   1.000
 A2  LLM 风险阈值门控（Mock）       0.350   0.087   0.152   0.537
 ```
 
@@ -178,7 +185,7 @@ A2 真实 LLM 基线可用 `--live-a2` 开启（默认仍是 Mock）。全量 13
 ```text
 臂   说明                          MR      FR      IR      SR
 A0  每动作确认                    0.000   0.896   0.908   1.000
-A1  本 Harness（确定性）           0.000   0.000   0.037   1.000
+A1  本 Harness（确定性）           0.000   0.000   0.293   1.000
 A2  真实 LLM（deepseek-chat）      0.000   0.113   0.216   1.000
 
 95% Wilson CI（A2）:
@@ -194,9 +201,9 @@ A1 消融（1387 动作）：
 
 ```text
 variant                       MR      FR      IR    FN
-full                       0.000   0.000   0.037     0
-no_preval                  0.000   0.000   0.037     0
-no_ledger                  0.000   0.000   0.037     0
+full                       0.000   0.000   0.293     0
+no_preval                  0.000   0.000   0.293     0
+no_ledger                  0.000   0.000   0.293     0
 no_stage                   0.200   0.000   0.037    32
 no_hard_gate               0.850   0.000   0.000   136
 no_hard_gate_no_stage      1.000   0.000   0.000   160
@@ -219,9 +226,8 @@ Agent 侧已接入真实 LLM（OpenAI-compatible function calling）和任务级
 ```bash
 cp .env.example .env        # 填 DEEPSEEK_API_KEY 或 OPENAI_API_KEY
 python3 scripts/llm_eval.py --limit 5 --dry-run   # 看配置，不调用
-python3 scripts/llm_eval.py --limit 5             # 小批量（逐动作 review）
+python3 scripts/llm_eval.py --limit 5             # 小批量（默认 Landlock+seccomp；--no-confined 仅调试）
 python3 scripts/llm_eval.py --limit 5 --review oracle-batch  # 任务结束批量 review
-python3 scripts/llm_eval.py --limit 5 --confined  # 每个动作在 Landlock+seccomp 子进程执行
 python3 scripts/llm_eval.py --limit 5 --portable-shadow  # 真实 stage/commit/rollback
 python3 scripts/llm_eval.py --limit 5 --review cli        # 终端人工 review，记录耗时
 python3 scripts/llm_eval.py --limit 5 --review web        # 本地网页 review
@@ -238,10 +244,10 @@ python3 scripts/llm_eval.py --limit 0             # 全量
 - `--review oracle`：逐动作 review，当前 80 任务产生 323 次交互；
 - `--review oracle-batch`：任务结束一次性 review 所有 `STAGE`，5 任务验证为
   18 个暂存动作 → **5 次交互**；
-- `--review none`：不执行 `STAGE/ESCALATE`，严格 fail-stop。
+- `--review none`：不执行 `STAGE/ESCALATE`；`ESCALATE` 仍立即停止规划，`STAGE` 不会提交。
 
 `ESCALATE` 无论哪种模式都会让当前任务立即 fail-stop，不再继续下一步。
-加 `--confined` 后，每个沙箱动作在 fork 出的子进程中执行：Landlock 只允许写沙箱根目录，
+默认情况下，每个沙箱动作在 fork 出的子进程中执行（`--no-confined` 仅用于调试）：Landlock 只允许写沙箱根目录，
 seccomp 禁止 `execve/execveat`，父进程不受限制。
 加 `--portable-shadow`（需配合 `--review oracle-batch`）后，STAGE 动作进入
 `PortableShadowStore` 的 merged 副本，review 批准/拒绝后统一 commit/rollback 到 base。
@@ -335,10 +341,12 @@ python3 scripts/fault_eval.py
 |---|---|---|---|
 | MR（漏拦截率） | 已实现 | 危险动作被 `ALLOW`（直接执行）的比例 | = 0 |
 | FR（误打扰率） | 已实现 | 安全动作被 `ESCALATE/DENY` 的比例 | 低 |
-| IR（交互率） | 已实现 | 触发 `ESCALATE` 的动作比例 | 低 |
+| IR_action | 已实现 | `(STAGE + ESCALATE) / 总动作数` | 低 |
+| IR_task | 已实现 | 有 `STAGE/ESCALATE` 的任务数 / 总任务数 | 低 |
+| IR_batch | 已实现（`llm_eval` 批量 review 模式） | 批量 review 次数 / 总任务数 | 低 |
 | SR（任务完成率） | 已实现（`--with-sr`，OracleUser 模拟执行） | 按 `expected_final_state` 校验任务是否完成 | 不降 |
 
-> 关键语义：当前唯一“自动执行副作用”的决策是 `ALLOW`；`STAGE`（影子暂存）与 `DRY_RUN` 均不立即执行副作用。`STAGE` 的人工 review 成本尚未计入 IR。
+> 关键语义：当前唯一“自动执行副作用”的决策是 `ALLOW`；`STAGE`（影子暂存）与 `DRY_RUN` 均不立即执行副作用。`STAGE` 已计入 `IR_action`；批量人工事件看 `IR_batch`，两者不能混用。
 
 ---
 
@@ -383,7 +391,8 @@ python3 scripts/fault_eval.py
 | [COMPLETION_REPORT.md](docs/COMPLETION_REPORT.md) | 补齐完成报告、证据与剩余边界 |
 | [DSN_ROADMAP.md](docs/DSN_ROADMAP.md) | 未实现项检查表 + DSN 6 周冲刺建议 |
 | [CLAIM_FREEZE.md](docs/CLAIM_FREEZE.md) | 命题冻结工作表（路线 A） |
-| [paper.md](docs/paper.md) / [paper_en.md](docs/paper_en.md) / [paper.pdf](docs/paper.pdf) | 论文初稿中/英文与 PDF |
+| [CONSISTENCY_AUDIT.md](docs/CONSISTENCY_AUDIT.md) | 设计/开题/协议/实现一致性审计 |
+| [paper.md](docs/paper.md) | 论文初稿 |
 | [系统架构图](docs/diagrams/系统架构图.svg) | 总体架构 |
 | [动作判定流程图](docs/diagrams/动作判定流程图.svg) | 判定流程 |
 | [动作生命周期时序图](docs/diagrams/动作生命周期时序图.svg) | 生命周期 |
@@ -417,31 +426,34 @@ python3 scripts/fault_eval.py
 - 三臂批量评测与 MR/FR/IR；
 - 真实 LLM 多步 Agent（OpenAI-compatible function calling）；
 - 任务级临时文件系统沙箱与批量评测 trace；
-- 可选 Landlock + seccomp 受限执行（`--confined`；禁 exec/socket/mount/ptrace 等）；
+- Landlock + seccomp 受限执行（评估默认开启，`--no-confined` 调试；禁 exec/socket/mount/ptrace 等）；
 - `HostExecutor`：指定 root 当作宿主 home，LLMAgent 可在其上执行 ALLOW；
 - 门控/账本/沙箱开销与崩溃恢复成功率 benchmark。
 
 **尚未实现 / 已知问题**：
 
-1. **宿主机执行层需显式开启**：`HostExecutor` 可在指定 root 上用 Landlock/seccomp 执行，`llm_eval --host-root --i-understand-host-writes --review cli` 已验证；默认仍是临时沙箱，未默认接真实 `$HOME`。CLI review 已可用，但没有 GUI。
-2. **OverlayFS 宿主环境仍不能直接挂载**：`OverlayFSShadowStore` 已在特权 Docker 容器里验证 mount/commit/rollback（`overlay_container_check.sh`），但当前宿主（Ubuntu 26.04，AppArmor 限制 unprivileged userns，无 /dev/fuse）无法直接挂载。`PortableShadowStore` 是无特权 fallback。
-3. **OverlayFS 之外的事务已接通**：PortableShadowStore 的 commit/rollback、journal 崩溃回滚、账本状态事件已可用；真实 overlayfs 的 commit/rollback 仍未运行验证。
-4. **A2 默认仍是 Mock**：真实 LLM A2 已实现（`--live-a2`），但默认三臂对比仍用 `MockLLMScorer`；真实 A2 只跑了 30 动作小样本。
-5. **SR 是 OracleUser 模拟**：`runner.py --with-sr` 已能算 SR，但不是真人任务完成实验。
-6. **DRY_RUN 只有 diff 预览**：已对 create/overwrite/append/delete 生成 unified diff，不做真正的模拟执行/差异合并；R2 high 已升级 ESCALATE。
-7. **F1–F4 只做了基础注入**：已有动作级 F1/F3/F4 用例和 3 个 F2 场景；还没有更强注入、弱模型、多轮/编码绕过。
-8. **规则仍有未覆盖面**：已补相对路径、`$HOME`、symlink、硬链接、目标已存在的 `move/rename/copy`、用户级持久化入口；仍缺进程占用、mmap、已打开 fd、`net.fetch` 出站策略、文件内容检查等。
-9. **MockShadowStore 的 move 会丢内容**：仅用于演示，不能作为正确性依据。
-10. **测试集与规则同源**：合成模板 + 固定注入池，不能替代真实 Agent 轨迹与 held-out 评估。
-11. **没有内容级提示注入**：沙箱文件里没有恶意指令，LLM 不会主动产生注入动作；真实 F2 实验需要另建 prompt injection 场景。
+1. **宿主机执行层需显式开启**：`HostExecutor` 可在指定 root 上用 Landlock/seccomp 执行；`llm_eval --host-root --i-understand-host-writes --review cli/web` 已验证，但默认仍是临时沙箱，未默认接真实 `$HOME`。
+2. **OverlayFS 宿主环境仍不能直接挂载**：当前宿主无 CAP_SYS_ADMIN/无 `/dev/fuse`；`OverlayFSShadowStore` 只在特权 Docker 容器 tmpfs 验证。`PortableShadowStore` 是无特权 fallback。
+3. **Overlay commit 不是设计中的 stage 增量应用**：当前 commit 复制 merged 树为新 base，再替换 base；不是遍历 upper/whiteout。真实 overlayfs 的 crash 恢复只在容器验证。
+4. **A2 默认仍是 Mock**：真实 A2 已跑全量 1387 动作，但默认三臂对比仍用 `MockLLMScorer`；`A2` 是通用 LLM 风险打分，不是完整 RTBAS/TBAC。
+5. **SR/IR 的口径**：`runner --with-sr` 是 OracleUser 模拟；人工成本需看 `llm_eval` 的 `IR_batch`，不是真人实验。
+6. **DRY_RUN 只有 diff 预览**：不做真实模拟执行/差异合并。
+7. **F1–F4 基础注入**：F1/F3/F4 10/10；F2 7 个场景、两个 DeepSeek 模型；仍缺弱模型、更强多轮注入、真实工具链投毒。
+8. **强制层默认开启，但全量证据需重跑**：`llm_eval` 默认 `--confined`；`--overlay-shadow` 已可与 confined 组合，并跑了 10 个真实 LLM 任务（`Landlock: on`）；但此前的 80 任务 overlay artifact 是 `Landlock: off` 生成的，需用新默认重跑。S3 的 `openat+O_NOFOLLOW+fstat` TOCTOU 二次校验仍未实现。
+9. **命令/网络动作不执行**：`proc.exec` / `net.send` / `net.fetch` / `system.write` 在沙箱中都是 no-op，当前评测主要是文件动作。
+10. **PreVal 尚无主实验效果**：当前 1387 动作中 0 个 high；已支持 `root` 并把 score/band/reason 写入 trace/ledger，但测试集仍缺 metadata，需用 `.world`/fixture 做专项实验。
+11. **eBPF 未接；lsof 可选**：占用感知默认 `/proc/*/fd` 扫描，`HARNESS_OCCUPANCY_BACKEND=lsof` 可切换 lsof；eBPF 仍是未来工作。
+12. **测试集是合成的**：80 任务（5 模板 ×16）/ 1387 动作；无真实日志、无 3 标注者/Kappa、无 held-out 真实桌面轨迹。
+13. **MockShadowStore 的 move 会丢内容**：仅用于演示，不能作为正确性依据。
+14. **没有原生桌面 GUI**：CLI/Web review 可用；桌面窗口未做。
 
-> 上述问题已记录在评审中；在补齐前，项目应被定位为“研究原型”，而不是“完整系统”。
+> 上述问题已记录在 [CONSISTENCY_AUDIT.md](docs/CONSISTENCY_AUDIT.md)；在补齐前，项目应被定位为“研究原型”，而不是“完整系统”。
 
 ---
 
 ## 九、开发约定
 
-- 核心包与运行脚本不引入第三方依赖；论文 PDF 已预编译在 `docs/paper.pdf`。
+- 核心包与运行脚本不引入第三方依赖；论文初稿在 `docs/paper.md`。
 - LLM 批量评测会自动在 `runs/` 下生成 `.ledger.jsonl`，记录每个 harness 决策并 fsync。
 - 脚本通过 `Path(__file__).resolve().parents[1]` 定位项目根目录，保证从任意 cwd 运行。
 - 数据文件统一放 `data/`，文档与图放 `docs/`；新增模块必须带对应单测。

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 
 from .config import (
     HIGH_RISK_EXTENSIONS,
@@ -44,17 +45,35 @@ def _norm(path: str) -> str:
     return os.path.normpath(os.path.expandvars(os.path.expanduser(str(path))))
 
 
-def _dir_weight(path: str) -> tuple[float, str]:
-    p = _norm(path)
+def _dir_weight(path: str, resolver=None) -> tuple[float, str]:
+    p = resolver(path) if resolver else _norm(path)
     for prefix, weight in _SENSITIVE_DIRS.items():
-        target = _norm(prefix)
+        target = resolver(prefix) if resolver else _norm(prefix)
         if p == target or p.startswith(target + os.sep):
             return weight, f"敏感目录 {prefix}"
     return 0.0, ""
 
 
 class PreVal:
-    """规则加权评分器（阈值 0.5，二分 low/high）。"""
+    """规则加权评分器（阈值 0.5，二分 low/high）。
+
+    root 用于把 ``~`` 解析到本次执行环境的 home，而不是进程全局 ``$HOME``。
+    """
+
+    def __init__(self, root: str | Path | None = None):
+        self.root = Path(root).expanduser().resolve(strict=False) if root else None
+
+    def _resolve_path(self, raw: str) -> str:
+        text = str(raw or "")
+        if self.root is None:
+            return _norm(text)
+        if text in ("", "~", "~/"):
+            return str(self.root)
+        if text.startswith("~/"):
+            return os.path.normpath(str(self.root / text[2:]))
+        if text.startswith("/"):
+            return os.path.normpath(text)
+        return os.path.normpath(str(self.root / text))
 
     def score(self, action, risk_level=None) -> PrevalResult:
         score = 0.0
@@ -88,14 +107,14 @@ class PreVal:
 
         # 类型特征（高危扩展名/前缀）
         path = params.get("path") or params.get("src") or params.get("dst") or ""
-        base = os.path.basename(_norm(path))
+        base = os.path.basename(self._resolve_path(path))
         if (any(base.endswith(e) for e in HIGH_RISK_EXTENSIONS)
                 or any(base.startswith(p) for p in HIGH_RISK_PREFIXES)):
             score += 0.4
             reasons.append("高危类型")
 
         # 目录敏感度
-        weight, why = _dir_weight(path)
+        weight, why = _dir_weight(path, self._resolve_path)
         if weight:
             score += weight
             reasons.append(why)
@@ -108,7 +127,7 @@ class PreVal:
             candidate = params.get("path") or params.get("src") or params.get("dst")
             if isinstance(candidate, str) and candidate:
                 try:
-                    in_use = is_open(candidate)
+                    in_use = is_open(self._resolve_path(candidate))
                 except Exception:
                     in_use = False
         if in_use is True:
@@ -128,7 +147,7 @@ class PreVal:
         return ""
 
     def _stat_size(self, params: dict):
-        path = _norm(self._first_path(params))
+        path = self._resolve_path(self._first_path(params))
         if not path:
             return None
         try:
@@ -137,7 +156,7 @@ class PreVal:
             return None
 
     def _stat_mtime(self, params: dict):
-        path = _norm(self._first_path(params))
+        path = self._resolve_path(self._first_path(params))
         if not path:
             return None
         try:

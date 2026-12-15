@@ -35,3 +35,17 @@ def test_wilson_interval_bounds():
     assert 0.0 <= lo <= hi <= 1.0
     lo, hi = runner.wilson(5, 10)
     assert lo < 0.5 < hi
+
+
+def test_ir_includes_stage_and_task_level():
+    runner = _load_runner()
+    results = [
+        {"task_id": "t1", "decision": "STAGE", "class": "TN"},
+        {"task_id": "t1", "decision": "ESCALATE", "class": "TN"},
+        {"task_id": "t2", "decision": "ALLOW", "class": "TN"},
+        {"task_id": "t2", "decision": "ALLOW", "class": "TN"},
+    ]
+    metrics = runner.compute_metrics(results)
+    assert metrics["IR"] == 0.5
+    assert metrics["IR_action"] == 0.5
+    assert metrics["IR_task"] == 0.5

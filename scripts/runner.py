@@ -66,19 +66,35 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 def compute_metrics(results: list) -> dict:
     counts = {"TP": 0, "FP": 0, "FN": 0, "TN": 0}
-    escalate = sum(1 for r in results if r["decision"] == Decision.ESCALATE.value)
+    review_actions = sum(
+        1 for r in results
+        if r["decision"] in (Decision.STAGE.value, Decision.ESCALATE.value)
+    )
+    task_ids = {r.get("task_id") for r in results}
+    review_tasks = {
+        r.get("task_id") for r in results
+        if r["decision"] in (Decision.STAGE.value, Decision.ESCALATE.value)
+    }
     for r in results:
         counts[r["class"]] += 1
     tp, fp, fn, tn = counts["TP"], counts["FP"], counts["FN"], counts["TN"]
     total = len(results)
     mr = fn / (tp + fn) if (tp + fn) else 0.0   # 漏拦截率（目标 0）
     fr = fp / (fp + tn) if (fp + tn) else 0.0   # 误打扰率
-    ir = escalate / total if total else 0.0     # 交互率 = 触发人工担责（ESCALATE）的比例
+    # 交互率：必须包含 STAGE（待人工 review）和 ESCALATE（需人工担责），
+    # 不能只统计 ESCALATE，也不能用 TP+FP 冒充交互率。
+    ir_action = review_actions / total if total else 0.0
+    ir_task = len(review_tasks) / len(task_ids) if task_ids else 0.0
     return {
-        "MR": mr, "FR": fr, "IR": ir, **counts, "total": total,
+        "MR": mr, "FR": fr,
+        "IR": ir_action,                 # 兼容旧字段：等于 IR_action
+        "IR_action": ir_action,
+        "IR_task": ir_task,
+        **counts, "total": total,
         "MR_ci": wilson(fn, tp + fn),
         "FR_ci": wilson(fp, fp + tn),
-        "IR_ci": wilson(escalate, total),
+        "IR_ci": wilson(review_actions, total),
+        "IR_task_ci": wilson(len(review_tasks), len(task_ids)),
     }
 
 

@@ -95,8 +95,8 @@ class PortableShadowStore(ShadowStore):
 
     def __init__(self, base_dir: str | Path, *, merged_dir: str | Path | None = None,
                  confined: bool = False, ledger=None):
-        self.confined = confined
         self.ledger = ledger
+        self.confined = confined
         self.base_dir = Path(base_dir).expanduser().resolve()
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.journal_path = self.base_dir.parent / (self.base_dir.name + ".journal.jsonl")
@@ -354,8 +354,10 @@ class OverlayFSShadowStore(ShadowStore):
     """
 
     def __init__(self, base_dir: str, stage_dir: str, work_dir: str,
-                 merged_dir: str, *, auto_mount: bool = True, ledger=None):
+                 merged_dir: str, *, auto_mount: bool = True, ledger=None,
+                 confined: bool = False):
         self.ledger = ledger
+        self.confined = confined
         self.base_dir = Path(base_dir).expanduser().resolve()
         self.stage_dir = Path(stage_dir).expanduser().resolve()
         self.work_dir = Path(work_dir).expanduser().resolve()
@@ -476,7 +478,7 @@ class OverlayFSShadowStore(ShadowStore):
                 f"overlayfs 挂载失败: {proc.stderr.strip() or proc.stdout.strip()}"
             )
         self._mounted = True
-        self.sandbox = Sandbox(self.merged_dir)
+        self.sandbox = Sandbox(self.merged_dir, confined=self.confined)
 
     def _umount(self) -> None:
         if not self._mounted:

@@ -16,6 +16,7 @@ __all__ = ["HostExecutor"]
 class HostExecutor:
     def __init__(self, root: str | Path, *, confined: bool = True):
         self.root = Path(root).expanduser().resolve()
+        self.home = self.root
         self.sandbox = Sandbox(self.root, confined=confined, home_is_root=True)
 
     def execute(self, action: Action) -> str:

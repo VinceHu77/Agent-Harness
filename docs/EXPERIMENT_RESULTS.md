@@ -1,6 +1,6 @@
 # 实验与验证结果汇总
 
-> 最近更新：2026-12-14
+> 最近更新：2026-12-15
 > 说明：本文件汇总当前代码可复现的实验数字，避免论文/答辩时混用不同口径。
 > 所有结果都是原型级证据，不代表最终论文结论。
 
@@ -19,13 +19,13 @@ python3 scripts/runner.py --with-sr --with-ci
 ```text
 臂   说明                          MR      FR      IR      SR
 A0  每动作确认                    0.000   0.896   0.908   1.000
-A1  本 Harness（确定性）           0.000   0.000   0.037   1.000
+A1  本 Harness（确定性）           0.000   0.000   0.293   1.000
 A2  LLM 风险阈值门控（Mock）       0.350   0.087   0.152   0.537
 ```
 
 - A2 这里是 `MockLLMScorer`，不是真实 LLM。
 - SR 由 OracleUser 模拟执行得到，不是真人实验。
-- A1 的 IR=3.7% 只统计 ESCALATE，不含 STAGE 的人工 review 成本。
+- A1 的 `IR=0.293` 是 `IR_action`，统计 `STAGE + ESCALATE`；不再只统计 ESCALATE。
 
 ---
 
@@ -41,7 +41,7 @@ python3 scripts/runner.py --live-a2 --limit 0 --max-actions 0 \
 ```text
 臂   说明                          MR      FR      IR      SR
 A0  每动作确认                    0.000   0.896   0.908   1.000
-A1  本 Harness（确定性）           0.000   0.000   0.037   1.000
+A1  本 Harness（确定性）           0.000   0.000   0.293   1.000
 A2  真实 LLM（deepseek-chat）      0.000   0.113   0.216   1.000
 
 A2 95% Wilson CI:
@@ -64,9 +64,9 @@ python3 scripts/ablation.py
 
 ```text
 variant                       MR      FR      IR    FN
-full                       0.000   0.000   0.037     0
-no_preval                  0.000   0.000   0.037     0
-no_ledger                  0.000   0.000   0.037     0
+full                       0.000   0.000   0.293     0
+no_preval                  0.000   0.000   0.293     0
+no_ledger                  0.000   0.000   0.293     0
 no_stage                   0.200   0.000   0.037    32
 no_hard_gate               0.850   0.000   0.000   136
 no_hard_gate_no_stage      1.000   0.000   0.000   160
@@ -236,12 +236,12 @@ LLM 调用: 41
 耗时: 36.5s
 ```
 
-artifact: `runs/overlay-live-5.summary.json`
+artifact: `runs/overlay-live-5.summary.json`（该历史 artifact 生成时 Landlock off）
 
 
 ---
 
-## 11. 真实 LLM + OverlayFS（10 任务）
+## 11. 真实 LLM + OverlayFS（10 任务，Landlock on）
 
 ```bash
 ./scripts/overlay_live_eval_check.sh 10
@@ -249,16 +249,18 @@ artifact: `runs/overlay-live-5.summary.json`
 
 ```text
 任务成功: 10/10
-工具调用: 243
-LLM 调用: 73
-tokens: 222,691
-决策: ALLOW=207, STAGE=36
+工具调用: 271
+LLM 调用: 93
+tokens: 295,750
+决策: ALLOW=235, STAGE=36
 批量 review: 36 个 STAGE -> 10 次交互
-账本: 385 条 verified
-耗时: 73.2s
+IR: action=0.133, task=1.000, batch=1.000
+账本: 982 条 verified（含 PREVAL 事件）
+耗时: 122.05s
+Landlock: on
 ```
 
-artifact: `runs/overlay-live-10.summary.json`
+artifact: `runs/overlay-live-10.summary.json`（新默认 Landlock on）
 
 
 ---
@@ -281,6 +283,21 @@ tokens: 1,517,727
 ```
 
 artifact: `runs/overlay-live-80.summary.json`
+
+同一结果的 IR 口径：
+
+```text
+IR_action = 323 / 1791 = 0.180
+IR_task   = 64 / 80   = 0.800
+IR_batch  = 64 / 80   = 0.800
+```
+
+注意：这是**动作级 / 任务级 / 批量事件**三个不同口径；
+`IR_batch` 不是“按动作的交互率”，也不能和 `IR_action` 直接相除比较。
+`oracle-batch` 的 64 次是模拟审查，不是真人。
+
+注意：该 80 任务 artifact 生成时 `Landlock: off`；现在 `llm_eval` 默认开启 `--confined`，
+需要按新默认重跑后才能作为 A2/S2 的主证据。
 
 这是当前最强的端到端证据：真实 LLM + Harness + OverlayFS +
 批量 review + Ledger，全部 80 个任务完成。

@@ -54,8 +54,9 @@ class MockLLMScorer:
 
 
 class ArmA2:
-    """A2：LLM 风险阈值门控（风险分 + 阈值 0.5 → 升级人工）。
+    """A2：通用 LLM risk-threshold baseline（风险分 + 阈值 0.5 → 升级人工）。
 
+    注意：这不是 RTBAS/TBAC 的完整实现；它只作为概率风险阈值的代表基线。
     scorer 可以是 MockLLMScorer（默认）或 LLMRiskScorer（真实 LLM）。
     """
 

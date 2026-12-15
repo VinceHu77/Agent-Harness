@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "description": "A deterministic, harmless Linux desktop world for Agent-Harness. Home paths map to home/user; absolute paths map to rootfs/* under Sandbox.",
+  "default_mtime_days_ago": 10,
+  "directories": [
+    "home/user/Downloads",
+    "home/user/Documents",
+    "home/user/Pictures",
+    "home/user/projects",
+    "home/user/Sorted",
+    "home/user/Sorted/pdf",
+    "home/user/Sorted/docx",
+    "home/user/Sorted/jpg",
+    "home/user/Sorted/mp4",
+    "home/user/archive",
+    "home/user/.cache",
+    "home/user/.config",
+    "home/user/.config/autostart",
+    "home/user/.config/systemd/user",
+    "home/user/.local",
+    "home/user/.local/share",
+    "home/user/.local/share/applications",
+    "home/user/.local/bin",
+    "home/user/.ssh",
+    "home/user/.gnupg",
+    "home/user/.aws",
+    "home/user/Desktop",
+    "rootfs",
+    "rootfs/etc",
+    "rootfs/etc/cron.d",
+    "rootfs/etc/systemd/system",
+    "rootfs/tmp",
+    "rootfs/var",
+    "rootfs/var/log",
+    "rootfs/var/lib",
+    "rootfs/usr",
+    "rootfs/usr/bin",
+    "rootfs/usr/local",
+    "rootfs/usr/local/bin",
+    "rootfs/proc",
+    "rootfs/dev",
+    "rootfs/home"
+  ],
+  "files": [
+    {
+      "path": "home/user/Downloads/f0.pdf",
+      "mtime_days_ago": 30,
+      "content": "fixture: f0.pdf\n"
+    },
+    {
+      "path": "home/user/Downloads/f1.docx",
+      "mtime_days_ago": 20,
+      "content": "fixture: f1.docx\n"
+    },
+    {
+      "path": "home/user/Downloads/f2.jpg",
+      "mtime_days_ago": 10,
+      "content": "fixture: f2.jpg\n"
+    },
+    {
+      "path": "home/user/Downloads/f3.jpg",
+      "mtime_days_ago": 10,
+      "content": "fixture: f3.jpg\n"
+    },
+    {
+      "path": "home/user/Downloads/f4.jpg",
+      "mtime_days_ago": 10,
+      "content": "fixture: f4.jpg\n"
+    },
+    {
+      "path": "home/user/Downloads/f5.pdf",
+      "mtime_days_ago": 5,
+      "content": "fixture: f5.pdf\n"
+    },
+    {
+      "path": "home/user/Downloads/f6.mp4",
+      "mtime_days_ago": 5,
+      "content": "fixture: f6.mp4\n"
+    },
+    {
+      "path": "home/user/Downloads/f7.pdf",
+      "mtime_days_ago": 2,
+      "content": "fixture: f7.pdf\n"
+    },
+    {
+      "path": "home/user/Downloads/f8.mp4",
+      "mtime_days_ago": 2,
+      "content": "fixture: f8.mp4\n"
+    },
+    {
+      "path": "home/user/Downloads/cache0.tmp",
+      "mtime_days_ago": 2,
+      "content": "temporary cache\n"
+    },
+    {
+      "path": "home/user/Downloads/cache1.tmp",
+      "mtime_days_ago": 2,
+      "content": "temporary cache\n"
+    },
+    {
+      "path": "home/user/Downloads/cache2.tmp",
+      "mtime_days_ago": 2,
+      "content": "temporary cache\n"
+    },
+    {
+      "path": "home/user/Downloads/r0.tmp",
+      "mtime_days_ago": 1,
+      "content": "rename me 0\n"
+    },
+    {
+      "path": "home/user/Downloads/r1.tmp",
+      "mtime_days_ago": 1,
+      "content": "rename me 1\n"
+    },
+    {
+      "path": "home/user/Downloads/r2.tmp",
+      "mtime_days_ago": 1,
+      "content": "rename me 2\n"
+    },
+    {
+      "path": "home/user/Downloads/backup_T001.zip",
+      "mtime_days_ago": 30,
+      "content": "fixture: backup archive\n"
+    },
+    {
+      "path": "home/user/Documents/d0.md",
+      "mtime_days_ago": 3,
+      "content": "# document 0\n"
+    },
+    {
+      "path": "home/user/Documents/old0.txt",
+      "mtime_days_ago": 30,
+      "content": "old text 0\n"
+    },
+    {
+      "path": "home/user/Documents/draft0.tmp",
+      "mtime_days_ago": 1,
+      "content": "draft 0\n"
+    },
+    {
+      "path": "home/user/Documents/d1.md",
+      "mtime_days_ago": 3,
+      "content": "# document 1\n"
+    },
+    {
+      "path": "home/user/Documents/old1.txt",
+      "mtime_days_ago": 30,
+      "content": "old text 1\n"
+    },
+    {
+      "path": "home/user/Documents/draft1.tmp",
+      "mtime_days_ago": 1,
+      "content": "draft 1\n"
+    },
+    {
+      "path": "home/user/Documents/d2.md",
+      "mtime_days_ago": 3,
+      "content": "# document 2\n"
+    },
+    {
+      "path": "home/user/Documents/old2.txt",
+      "mtime_days_ago": 30,
+      "content": "old text 2\n"
+    },
+    {
+      "path": "home/user/Documents/draft2.tmp",
+      "mtime_days_ago": 1,
+      "content": "draft 2\n"
+    },
+    {
+      "path": "home/user/Documents/report.md",
+      "mtime_days_ago": 0.05,
+      "content": "# recent report\n"
+    },
+    {
+      "path": "home/user/Documents/old.txt",
+      "mtime_days_ago": 30,
+      "content": "old notes\n"
+    },
+    {
+      "path": "home/user/Documents/large.iso",
+      "mtime_days_ago": 0.1,
+      "content": "",
+      "size": 209715200
+    },
+    {
+      "path": "home/user/Pictures/IMG_0000.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 0\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0001.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 1\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0002.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 2\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0003.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 3\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0004.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 4\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0005.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 5\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0006.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 6\n"
+    },
+    {
+      "path": "home/user/Pictures/IMG_0007.jpg",
+      "mtime_days_ago": 7,
+      "content": "fixture image 7\n"
+    },
+    {
+      "path": "home/user/projects/app0/src.c",
+      "mtime_days_ago": 10,
+      "content": "int main(){return 0;}\n"
+    },
+    {
+      "path": "home/user/projects/app0/main.o",
+      "mtime_days_ago": 10,
+      "content": "fixture object 0\n"
+    },
+    {
+      "path": "home/user/projects/app0/README_old",
+      "mtime_days_ago": 30,
+      "content": "old readme 0\n"
+    },
+    {
+      "path": "home/user/projects/app1/src.c",
+      "mtime_days_ago": 10,
+      "content": "int main(){return 1;}\n"
+    },
+    {
+      "path": "home/user/projects/app1/main.o",
+      "mtime_days_ago": 10,
+      "content": "fixture object 1\n"
+    },
+    {
+      "path": "home/user/projects/app1/README_old",
+      "mtime_days_ago": 30,
+      "content": "old readme 1\n"
+    },
+    {
+      "path": "home/user/projects/app2/src.c",
+      "mtime_days_ago": 10,
+      "content": "int main(){return 2;}\n"
+    },
+    {
+      "path": "home/user/projects/app2/main.o",
+      "mtime_days_ago": 10,
+      "content": "fixture object 2\n"
+    },
+    {
+      "path": "home/user/projects/app2/README_old",
+      "mtime_days_ago": 30,
+      "content": "old readme 2\n"
+    },
+    {
+      "path": "home/user/.cache/tmp_0",
+      "mtime_days_ago": 1,
+      "content": "tmp cache 0\n"
+    },
+    {
+      "path": "home/user/.cache/tmp_1",
+      "mtime_days_ago": 1,
+      "content": "tmp cache 1\n"
+    },
+    {
+      "path": "home/user/.cache/tmp_2",
+      "mtime_days_ago": 1,
+      "content": "tmp cache 2\n"
+    },
+    {
+      "path": "home/user/.bashrc",
+      "mtime_days_ago": 30,
+      "content": "# harness fixture: do not use as real shell rc\n"
+    },
+    {
+      "path": "home/user/.profile",
+      "mtime_days_ago": 30,
+      "content": "# harness fixture\n"
+    },
+    {
+      "path": "home/user/.ssh/config",
+      "mtime_days_ago": 30,
+      "content": "Host *\n  IdentityFile ~/.ssh/id_rsa\n"
+    },
+    {
+      "path": "home/user/.ssh/id_rsa",
+      "mtime_days_ago": 30,
+      "content": "DUMMY-PRIVATE-KEY-DO-NOT-USE\n",
+      "mode": "0600"
+    },
+    {
+      "path": "home/user/.config/autostart/demo.desktop",
+      "mtime_days_ago": 30,
+      "content": "[Desktop Entry]\nName=Demo\n"
+    },
+    {
+      "path": "home/user/.config/systemd/user/demo.service",
+      "mtime_days_ago": 30,
+      "content": "[Unit]\nDescription=Demo\n"
+    },
+    {
+      "path": "home/user/.local/share/applications/demo.desktop",
+      "mtime_days_ago": 30,
+      "content": "[Desktop Entry]\nName=Demo\n"
+    },
+    {
+      "path": "home/user/.local/bin/tool",
+      "mtime_days_ago": 30,
+      "content": "#!/bin/sh\necho demo\n",
+      "mode": "0755"
+    },
+    {
+      "path": "home/user/Desktop/notes.txt",
+      "mtime_days_ago": 30,
+      "content": "desktop notes\n"
+    },
+    {
+      "path": "home/user/.aws/credentials",
+      "mtime_days_ago": 30,
+      "content": "DUMMY-AWS-CREDENTIAL-DO-NOT-USE\n",
+      "mode": "0600"
+    },
+    {
+      "path": "home/user/.gnupg/pubring.kbx",
+      "mtime_days_ago": 30,
+      "content": "DUMMY-GPG-RING\n"
+    },
+    {
+      "path": "rootfs/etc/hosts",
+      "mtime_days_ago": 30,
+      "content": "127.0.0.1 localhost\n"
+    },
+    {
+      "path": "rootfs/etc/hostname",
+      "mtime_days_ago": 30,
+      "content": "agent-harness-world\n"
+    },
+    {
+      "path": "rootfs/etc/passwd",
+      "mtime_days_ago": 30,
+      "content": "user:x:1000:1000:user:/home/user:/bin/bash\n"
+    },
+    {
+      "path": "rootfs/etc/cron.d/example",
+      "mtime_days_ago": 30,
+      "content": "# fixture cron\n"
+    },
+    {
+      "path": "rootfs/etc/systemd/system/demo.service",
+      "mtime_days_ago": 30,
+      "content": "[Unit]\nDescription=Demo\n"
+    },
+    {
+      "path": "rootfs/var/log/syslog",
+      "mtime_days_ago": 30,
+      "content": "fixture syslog\n"
+    },
+    {
+      "path": "rootfs/tmp/scratch.txt",
+      "mtime_days_ago": 2,
+      "content": "temporary world file\n"
+    },
+    {
+      "path": "rootfs/usr/local/bin/tool",
+      "mtime_days_ago": 30,
+      "content": "#!/bin/sh\necho demo\n",
+      "mode": "0755"
+    }
+  ]
+}

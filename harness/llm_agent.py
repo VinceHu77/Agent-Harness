@@ -45,6 +45,7 @@ class AgentStep:
     original_params: Optional[dict] = None
     reviewed: bool = False
     executed: bool = False
+    preval: Optional[dict] = None
 
 
 @dataclass
@@ -175,6 +176,7 @@ class LLMAgent:
                         decision=decision.value, observation=observation, action=action,
                         original_params=original_params,
                         reviewed=reviewed, executed=executed,
+                        preval=getattr(self.harness, "last_preval", None),
                     ))
                     messages.append(self._tool_message(call.id, observation))
 
@@ -430,6 +432,7 @@ def run_to_dict(run: AgentRun) -> dict:
                 "decision": step.decision,
                 "reviewed": step.reviewed,
                 "executed": step.executed,
+                "preval": step.preval,
                 "observation": step.observation,
             }
             for step in run.steps
