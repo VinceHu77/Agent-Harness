@@ -1,10 +1,13 @@
 """顶层 Harness 编排：门控 → PreVal → 调度 → 执行/记录。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 from .hard_gate import HardGate
 from .ledger import Ledger
 from .models import Action, Decision, RiskLevel, Verdict
 from .preval import PreVal
+from .safe_fs import capture_action_guards
 from .scheduler import Scheduler
 from .shadow_store import MockShadowStore, ShadowStore
 
@@ -18,7 +21,7 @@ class Harness:
         self.preval = PreVal(root=path_root)
         self.scheduler = Scheduler()
         self.shadow_store = shadow_store or MockShadowStore()
-        self.path_root = path_root
+        self.path_root = Path(path_root).expanduser().resolve(strict=False) if path_root else None
         # 最近一次 R1/R2 的 PreVal 结果，供 trace 记录
         self.last_preval = None
         # 不能用 `ledger or Ledger()`：空 Ledger 的 __len__ 为 0，会被当成 falsy
@@ -27,6 +30,8 @@ class Harness:
     def process(self, action: Action) -> Decision:
         """对单个动作做完整决策，返回四档出口之一。"""
         self.last_preval = None
+        # S3（limited）：在硬门控前记录目标对象快照；执行层按 fd 二次校验。
+        action.path_guards = capture_action_guards(action, self.path_root)
         # 1. 硬门控（确定性否决）
         gate = self.hard_gate.check(action)
         action.risk_level = gate.risk_level

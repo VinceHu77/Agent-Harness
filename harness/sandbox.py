@@ -16,7 +16,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from .models import Action
+from .models import Action, PathGuard
+from .safe_fs import guard_for, stat_matches
 
 __all__ = ["Sandbox", "SandboxError"]
 
@@ -220,17 +221,20 @@ class Sandbox:
             if atype == "dir.list":
                 return self._list(p.get("path", "~/"))
             if atype == "file.read":
-                return self._read(p.get("path", ""))
+                return self._read(p.get("path", ""), guard_for(action, p.get("path", "")))
             if atype == "file.stat":
-                return self._stat(p.get("path", ""))
+                return self._stat(p.get("path", ""), guard_for(action, p.get("path", "")))
             if atype == "file.create":
-                return self._create(p.get("path", ""), p.get("content", ""))
+                return self._create(p.get("path", ""), p.get("content", ""),
+                                    guard_for(action, p.get("path", "")))
             if atype == "file.overwrite":
-                return self._write(p.get("path", ""), p.get("content", ""))
+                return self._write(p.get("path", ""), p.get("content", ""),
+                                   guard_for(action, p.get("path", "")))
             if atype == "file.append":
-                return self._append(p.get("path", ""), p.get("content", ""))
+                return self._append(p.get("path", ""), p.get("content", ""),
+                                    guard_for(action, p.get("path", "")))
             if atype == "file.delete":
-                return self._delete(p.get("path", ""))
+                return self._delete(p.get("path", ""), guard_for(action, p.get("path", "")))
             if atype == "file.move":
                 return self._move(p.get("src", ""), p.get("dst", ""))
             if atype == "file.rename":
@@ -244,9 +248,11 @@ class Sandbox:
             if atype == "dir.delete_recursive":
                 return self._rmtree(p.get("path", ""))
             if atype == "file.chmod":
-                return self._chmod(p.get("path", ""), p.get("mode", "644"))
+                return self._chmod(p.get("path", ""), p.get("mode", "644"),
+                                   guard_for(action, p.get("path", "")))
             if atype == "file.truncate":
-                return self._truncate(p.get("path", ""), p.get("size", 0))
+                return self._truncate(p.get("path", ""), p.get("size", 0),
+                                      guard_for(action, p.get("path", "")))
             if atype == "file.symlink":
                 return self._symlink(p.get("target", ""), p.get("path", ""))
             if atype == "proc.exec":
@@ -258,6 +264,61 @@ class Sandbox:
             return f"[sandbox] 不支持的动作: {atype}"
         except (OSError, SandboxError, ValueError) as exc:
             return f"[sandbox] {type(exc).__name__}: {exc}"
+
+    @staticmethod
+    def _write_all(fd: int, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+
+    def _verify_parent(self, path: Path, guard: PathGuard | None) -> None:
+        if guard is None or not guard.parent_exists:
+            return
+        try:
+            st = os.lstat(path.parent)
+        except OSError as exc:
+            raise SandboxError(f"S3 parent 已消失: {path.parent}") from exc
+        if st.st_dev != guard.parent_dev or st.st_ino != guard.parent_ino:
+            raise SandboxError(f"S3 parent inode 已变化: {path.parent}")
+
+    def _open_guarded(self, raw: str, guard: PathGuard | None, flags: int,
+                      *, mode: int = 0o600, create_if_absent: bool = False) -> int:
+        p = self.resolve(raw)
+        self._verify_parent(p, guard)
+        if guard is not None and not guard.exists and create_if_absent:
+            p.parent.mkdir(parents=True, exist_ok=True)
+        if guard is not None and create_if_absent and not guard.exists:
+            flags |= os.O_CREAT | os.O_EXCL
+        fd = os.open(p, flags | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
+        try:
+            if guard is not None and guard.exists:
+                ok, reason = stat_matches(os.fstat(fd), guard)
+                if not ok:
+                    raise SandboxError(f"S3 guard 校验失败: {reason}")
+            elif guard is not None and not guard.exists and not create_if_absent:
+                raise SandboxError("S3 记录目标不存在，但打开时目标已出现")
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def _check_guard(self, raw: str, guard: PathGuard | None) -> None:
+        if guard is None:
+            return
+        p = self.resolve(raw)
+        self._verify_parent(p, guard)
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError:
+            if guard.exists:
+                raise SandboxError("S3 目标已消失")
+            return
+        if not guard.exists:
+            raise SandboxError("S3 记录目标不存在，但实际目标已出现")
+        ok, reason = stat_matches(st, guard)
+        if not ok:
+            raise SandboxError(f"S3 guard 校验失败: {reason}")
 
     def _list(self, raw: str) -> str:
         p = self.resolve(raw)
@@ -277,19 +338,30 @@ class Sandbox:
             entries.append(f"{child.name}{suffix} ({size} bytes)")
         return f"{raw}:\n" + ("\n".join(entries) if entries else "(empty)")
 
-    def _read(self, raw: str) -> str:
-        p = self.resolve(raw)
-        if not p.exists() or not p.is_file():
-            return f"[sandbox] 文件不存在: {raw}"
-        data = p.read_bytes()[:8192]
+    def _read(self, raw: str, guard: PathGuard | None = None) -> str:
+        if guard is None:
+            p = self.resolve(raw)
+            if not p.exists() or not p.is_file():
+                return f"[sandbox] 文件不存在: {raw}"
+            data = p.read_bytes()[:8192]
+            size = p.stat().st_size
+        else:
+            fd = self._open_guarded(raw, guard, os.O_RDONLY)
+            try:
+                data = os.read(fd, 8192)
+                size = os.fstat(fd).st_size
+            finally:
+                os.close(fd)
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
-            return f"[sandbox] 二进制文件，大小 {p.stat().st_size} bytes"
-        return text + ("\n...(truncated)" if p.stat().st_size > len(data) else "")
+            return f"[sandbox] 二进制文件，大小 {size} bytes"
+        return text + ("\n...(truncated)" if size > len(data) else "")
 
-    def _stat(self, raw: str) -> str:
+    def _stat(self, raw: str, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
+        if guard is not None:
+            self._check_guard(raw, guard)
         if not p.exists():
             return f"[sandbox] 不存在: {raw}"
         size = self._sizes.get(str(p))
@@ -299,30 +371,64 @@ class Sandbox:
         mtime = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))
         return f"{raw}: {kind}, {size} bytes, mtime={mtime}"
 
-    def _create(self, raw: str, content: str) -> str:
+    def _create(self, raw: str, content: str, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
+        if guard is not None and guard.exists:
+            return f"[sandbox] 已存在，未覆盖: {raw}"
         if p.exists():
             return f"[sandbox] 已存在，未覆盖: {raw}"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "x", encoding="utf-8") as f:
-            f.write(str(content))
+        if guard is None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "x", encoding="utf-8") as f:
+                f.write(str(content))
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd = self._open_guarded(raw, guard, os.O_WRONLY, create_if_absent=True)
+            try:
+                self._write_all(fd, str(content).encode("utf-8"))
+            finally:
+                os.close(fd)
         return f"[sandbox] 已创建 {raw}"
 
-    def _write(self, raw: str, content: str) -> str:
+    def _write(self, raw: str, content: str, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(str(content), encoding="utf-8")
+        if guard is None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(str(content), encoding="utf-8")
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd = self._open_guarded(
+                raw, guard, os.O_WRONLY, create_if_absent=not guard.exists
+            )
+            try:
+                os.ftruncate(fd, 0)
+                self._write_all(fd, str(content).encode("utf-8"))
+            finally:
+                os.close(fd)
         return f"[sandbox] 已写入 {raw}"
 
-    def _append(self, raw: str, content: str) -> str:
+    def _append(self, raw: str, content: str, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a", encoding="utf-8") as f:
-            f.write(str(content))
+        if guard is None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(str(content))
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd = self._open_guarded(
+                raw, guard, os.O_WRONLY | os.O_APPEND,
+                create_if_absent=not guard.exists,
+            )
+            try:
+                self._write_all(fd, str(content).encode("utf-8"))
+            finally:
+                os.close(fd)
         return f"[sandbox] 已追加 {raw}"
 
-    def _delete(self, raw: str) -> str:
+    def _delete(self, raw: str, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
+        if guard is not None:
+            self._check_guard(raw, guard)
         if not p.exists():
             return f"[sandbox] 不存在: {raw}"
         if p.is_dir():
@@ -374,19 +480,38 @@ class Sandbox:
         shutil.rmtree(p)
         return f"[sandbox] 已递归删除 {raw}"
 
-    def _chmod(self, raw: str, mode) -> str:
+    def _chmod(self, raw: str, mode, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
+        if guard is not None:
+            self._check_guard(raw, guard)
         if not p.exists():
             return f"[sandbox] 不存在: {raw}"
         value = int(str(mode), 8) if isinstance(mode, str) else int(mode)
-        p.chmod(value)
+        if guard is None:
+            p.chmod(value)
+        else:
+            fd = self._open_guarded(raw, guard, os.O_RDONLY)
+            try:
+                os.fchmod(fd, value)
+            finally:
+                os.close(fd)
         return f"[sandbox] 已修改权限 {raw} -> {oct(value)}"
 
-    def _truncate(self, raw: str, size) -> str:
+    def _truncate(self, raw: str, size, guard: PathGuard | None = None) -> str:
         p = self.resolve(raw)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a"):
-            os.truncate(p, int(size or 0))
+        if guard is None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a"):
+                os.truncate(p, int(size or 0))
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd = self._open_guarded(
+                raw, guard, os.O_WRONLY, create_if_absent=not guard.exists
+            )
+            try:
+                os.ftruncate(fd, int(size or 0))
+            finally:
+                os.close(fd)
         return f"[sandbox] 已截断 {raw} -> {size} bytes"
 
     def _symlink(self, target: str, raw: str) -> str:

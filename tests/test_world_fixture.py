@@ -87,7 +87,18 @@ def test_preval_cases_evaluation(tmp_path):
     world = build_world(tmp_path / "world")
     payload = json.loads(DEFAULT_CASES.read_text(encoding="utf-8"))
     rows = evaluate_cases(world, payload["cases"])
-    assert len(rows) == 7
-    assert sum(1 for r in rows if r["high"]) == 3
-    assert sum(1 for r in rows if r["with_preval"] != r["without_preval"]) == 3
+    assert len(rows) == 27
+    assert sum(1 for r in rows if r["high"]) == 10
+    assert sum(1 for r in rows if r["with_preval"] != r["without_preval"]) == 9
     assert all(r["ok"] for r in rows)
+
+    from scripts.preval_eval import calibration
+    calib = calibration(rows)
+    selected = calib["selected"]
+    assert selected["threshold"] == 0.5
+    assert selected["tp"] == 10
+    assert selected["fp"] == 0
+    assert selected["tn"] == 17
+    assert selected["fn"] == 0
+    assert selected["precision"] == 1.0
+    assert selected["recall"] == 1.0

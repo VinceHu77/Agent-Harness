@@ -111,6 +111,9 @@ class LLMAgent:
         self.client = client
         self.harness = harness or Harness()
         self.sandbox = sandbox or Sandbox()
+        # 让 S3 guard 使用 Agent 的实际执行根；显式 path_root 优先。
+        if getattr(self.harness, "path_root", None) is None and hasattr(self.sandbox, "home"):
+            self.harness.path_root = self.sandbox.home
         self.max_steps = max_steps
         self.max_observation_chars = max_observation_chars
         self.reviewer = reviewer

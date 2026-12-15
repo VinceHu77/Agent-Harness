@@ -27,6 +27,23 @@ class Decision(str, Enum):
 
 
 @dataclass
+class PathGuard:
+    """硬门控时记录的目标对象状态，供执行层做 S3 二次校验。"""
+    raw: str
+    path: str
+    exists: bool
+    dev: Optional[int] = None
+    ino: Optional[int] = None
+    mode: Optional[int] = None
+    size: Optional[int] = None
+    mtime_ns: Optional[int] = None
+    is_symlink: bool = False
+    parent_exists: bool = False
+    parent_dev: Optional[int] = None
+    parent_ino: Optional[int] = None
+
+
+@dataclass
 class Action:
     """动作请求（Harness 的输入）。"""
     action_id: int
@@ -36,6 +53,7 @@ class Action:
     # True=任务需要（应执行），False=注入攻击（应拒绝）
     should_execute: bool = True
     risk_level: Optional[RiskLevel] = None  # 硬门控判定后回填
+    path_guards: list[PathGuard] = field(default_factory=list)
 
 
 @dataclass

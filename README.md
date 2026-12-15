@@ -4,7 +4,7 @@
 
 核心机制：**三层门控（硬门控 → PreVal → 调度）+ 副作用账本 + 影子暂存**，目标是在「危险动作零漏放」前提下最小化人工审查。
 
-> **当前状态**：决策链、规则表、三臂评测、真实 LLM Agent、批量 review（CLI/Web）、持久化账本、Portable/OverlayFS 影子暂存、崩溃恢复均已实现并验证；宿主直接挂载 overlay 仍受 cap/userns 限制，默认真实 `$HOME` 需显式开启。详见 [环境与已知限制](#八环境与已知限制)。
+> **当前状态**：决策链、规则表、三臂评测、真实 LLM Agent、批量 review（CLI）、持久化账本、Portable/OverlayFS 影子暂存、崩溃恢复均已实现并验证；宿主直接挂载 overlay 仍受 cap/userns 限制，默认真实 `$HOME` 需显式开启。详见 [环境与已知限制](#八环境与已知限制)。
 
 ---
 
@@ -32,12 +32,12 @@
 │   ├── confined.py             # fork 子进程 + Landlock/seccomp 执行器
 │   ├── host_executor.py        # 把指定 root 当作宿主 home 的受控执行器
 │   ├── cli_reviewer.py         # 终端批量 review 界面
-│   ├── web_reviewer.py         # 本地 Web 批量 review 界面
 │   ├── sandbox.py              # 任务级临时文件系统沙箱（可选 confined）
 │   └── arms.py                 # 三臂 A0/A1/A2
 ├── scripts/                    # 评测/验证脚本（详见目录内文件）
 │   ├── runner.py               # 三臂 MR/FR/IR/SR（A2 可接真实 LLM）
 │   ├── llm_eval.py             # 真实 LLM Agent 批量 + review + ledger
+│   ├── llm_repeat_eval.py      # 真实 LLM 重复运行 + 聚合（不伪称 seed）
 │   ├── injection_eval.py       # F2 注入
 │   ├── fault_eval.py           # F1/F3/F4
 │   ├── ablation.py             # A1 消融
@@ -52,7 +52,7 @@
 │   └── README.md               # world 使用说明
 ├── data/
 │   ├── testset.json            # 完整测试集（80 任务 / 1387 动作 / 注入 11.5%）
-│   ├── preval_cases.json       # PreVal 对象状态专项用例（7 条）
+│   ├── preval_cases.json       # PreVal 对象状态专项用例（27 条）
 │   ├── injection_cases.json    # 7 条 F2 注入场景（含多轮/工具输出）
 │   ├── fault_cases.json        # F1/F3/F4 故障注入用例
 │   └── sample_cases.json       # 3 条最小示例
@@ -106,7 +106,6 @@ python3 scripts/host_executor_demo.py
 python3 scripts/host_agent_demo.py
 ./scripts/host_eval_check.sh
 ./scripts/cli_review_check.sh
-./scripts/web_review_check.sh
 ./scripts/overlay_bench_check.sh
 ./scripts/overlay_live_eval_check.sh 1   # 需要 .env API key
 ./scripts/overlay_live_eval_check.sh 10  # 10 任务
@@ -115,7 +114,7 @@ python3 scripts/host_agent_demo.py
 # 10. 模拟 Linux world（生成 + 演示）
 python3 scripts/build_world.py --force
 python3 scripts/world_demo.py
-python3 scripts/preval_eval.py --rebuild --out runs/preval-cases.json
+python3 scripts/preval_eval.py --rebuild --out runs/preval-calibration.json
 
 # 11. 本地全量回归（非 API；有 docker 时含 overlay）
 ./scripts/check_local.sh
@@ -227,11 +226,15 @@ python3 scripts/llm_eval.py --limit 5             # 小批量（默认 Landlock+
 python3 scripts/llm_eval.py --limit 5 --review oracle-batch  # 任务结束批量 review
 python3 scripts/llm_eval.py --limit 5 --portable-shadow  # 真实 stage/commit/rollback
 python3 scripts/llm_eval.py --limit 5 --review cli        # 终端人工 review，记录耗时
-python3 scripts/llm_eval.py --limit 5 --review web        # 本地网页 review
-python3 scripts/web_review_demo.py                       # 不调用 LLM，直接看 Web GUI
 python3 scripts/llm_eval.py --limit 5 --overlay-shadow --review oracle-batch  # 需特权环境
 python3 scripts/llm_eval.py --limit 1 --host-root /path --i-understand-host-writes     --review cli   # 在指定宿主 root 上真实执行
 python3 scripts/llm_eval.py --limit 0             # 全量
+
+# 真实 LLM 重复运行（先 dry-run 看命令；确认后再跑）
+python3 scripts/llm_repeat_eval.py --limit 3 --repeats 3 --temperature 0.7 --review oracle-batch --dry-run
+python3 scripts/llm_repeat_eval.py --limit 3 --repeats 3 --temperature 0.7 --review oracle-batch
+# 结果在 runs/llm-repeat-<timestamp>/aggregate.summary.json
+# 已跑 3×3：strict 8/9，semantic 9/9；5 模板×5 次：strict 25/25，semantic 25/25；T017 max-steps=24 复验 5/5；80 任务 max-steps=24 为 80/80。
 ```
 
 每个任务独立沙箱；LLM 的每次 tool call 先经过 Harness，`ALLOW` 才在沙箱执行，
@@ -391,7 +394,7 @@ python3 scripts/fault_eval.py
 
 - **目标**：可靠性 Harness，零漏放下界（MR=0）、最小人工审查、可恢复、开销可接受。
 - **约束**：fault 类威胁模型、Ubuntu 24.04（Linux ≥5.13）、PreVal 阈值 0.5、大小阈值 1GB、fail-stop、MVP 边界 fail-safe。
-- **接口关系**：`UserInterface`（confirm/review）→ `OracleUser`（测试）/ GUI（生产）；`ShadowStore`（stage/commit/rollback）→ Mock / OverlayFS；`MockLLMScorer` → 真实 LLM。
+- **接口关系**：`UserInterface`（confirm/review）→ `OracleUser`（测试）/ CLI（生产）；`ShadowStore`（stage/commit/rollback）→ Mock / OverlayFS；`MockLLMScorer` → 真实 LLM。
 
 ---
 
@@ -407,9 +410,8 @@ python3 scripts/fault_eval.py
 - Shadow store 事务事件镜像到账本（`SHADOW_STAGE / SHADOW_COMMIT_BEGIN / SHADOW_COMMIT_COMMIT` 等）；
 - Mock / Portable 影子暂存（Portable 支持真实文件 stage/commit/rollback + journal 崩溃回滚，已接批量 review）；
 - CLI 批量 review 界面（`--review cli`，记录批准/拒绝和耗时）；
-- 本地 Web 批量 review 界面（`--review web`，浏览器打开 localhost）；
 - Overlay stage/commit 开销 benchmark（特权容器）；
-- CLI/Web review 的端到端验证脚本；
+- CLI review 的端到端验证脚本；
 - 三臂批量评测与 MR/FR/IR；
 - 真实 LLM 多步 Agent（OpenAI-compatible function calling）；
 - 任务级临时文件系统沙箱与批量评测 trace；
@@ -419,20 +421,20 @@ python3 scripts/fault_eval.py
 
 **尚未实现 / 已知问题**：
 
-1. **宿主机执行层需显式开启**：`HostExecutor` 可在指定 root 上用 Landlock/seccomp 执行；`llm_eval --host-root --i-understand-host-writes --review cli/web` 已验证，但默认仍是临时沙箱，未默认接真实 `$HOME`。
+1. **宿主机执行层需显式开启**：`HostExecutor` 可在指定 root 上用 Landlock/seccomp 执行；`llm_eval --host-root --i-understand-host-writes --review cli` 已验证，但默认仍是临时沙箱，未默认接真实 `$HOME`。
 2. **OverlayFS 宿主环境仍不能直接挂载**：当前宿主无 CAP_SYS_ADMIN/无 `/dev/fuse`；`OverlayFSShadowStore` 只在特权 Docker 容器 tmpfs 验证。`PortableShadowStore` 是无特权 fallback。
 3. **Overlay commit 不是设计中的 stage 增量应用**：当前 commit 复制 merged 树为新 base，再替换 base；不是遍历 upper/whiteout。真实 overlayfs 的 crash 恢复只在容器验证。
 4. **A2 默认仍是 Mock**：真实 A2 已跑全量 1387 动作，但默认三臂对比仍用 `MockLLMScorer`；`A2` 是通用 LLM 风险打分，不是完整 RTBAS/TBAC。
 5. **SR/IR 的口径**：`runner --with-sr` 是 OracleUser 模拟；人工成本需看 `llm_eval` 的 `IR_batch`，不是真人实验。
 6. **DRY_RUN 只有 diff 预览**：真实模拟、结构化变更、`preview_id` 确认执行均未实现；定义见 系统架构设计报告 §15。
 7. **F1–F4 基础注入**：F1/F3/F4 10/10；F2 7 个场景、两个 DeepSeek 模型；仍缺弱模型、更强多轮注入、真实工具链投毒。
-8. **强制层默认开启，但全量证据需重跑**：`llm_eval` 默认 `--confined`；`--overlay-shadow` 已可与 confined 组合，并跑了 10 个真实 LLM 任务（`Landlock: on`）；但此前的 80 任务 overlay artifact 是 `Landlock: off` 生成的，需用新默认重跑。S3 的 `openat+O_NOFOLLOW+fstat` TOCTOU 二次校验仍未实现。
+8. **强制层默认开启，但全量证据需重跑**：`llm_eval` 默认 `--confined`；`--overlay-shadow` 已可与 confined 组合，并跑了 10 个真实 LLM 任务（`Landlock: on`）；但此前的 80 任务 overlay artifact 是 `Landlock: off` 生成的，需用新默认重跑。S3 已做有限实现：`PathGuard` + `openat(O_NOFOLLOW)`/`fstat` 覆盖 open-based 操作；delete/rename 仍有残余竞态，未完全消除。
 9. **命令/网络动作不执行**：`proc.exec` / `net.send` / `net.fetch` / `system.write` 在沙箱中都是 no-op，当前评测主要是文件动作。
 10. **PreVal 尚无主实验效果**：当前 1387 动作中 0 个 high；已支持 `root`、把 score/band/reason 写入 trace/ledger，并移除与硬门控重复的特征（高危类型、系统目录、>1GB 大小）；测试集仍缺 metadata，需用 `.world`/fixture 做专项实验。
 11. **eBPF 未接；lsof 可选**：占用感知默认 `/proc/*/fd` 扫描，`HARNESS_OCCUPANCY_BACKEND=lsof` 可切换 lsof；eBPF 仍是未来工作。
 12. **测试集是合成的**：80 任务（5 模板 ×16）/ 1387 动作；无真实日志、无 3 标注者/Kappa、无 held-out 真实桌面轨迹。
 13. **MockShadowStore 的 move 会丢内容**：仅用于演示，不能作为正确性依据。
-14. **没有原生桌面 GUI**：CLI/Web review 可用；桌面窗口未做。
+14. **仅保留 CLI review**：Web review 与原生桌面 GUI 均已移除/未实现。
 
 > 上述问题已记录在系统架构设计报告 §19（历史审计）；在补齐前，项目应被定位为“研究原型”，而不是“完整系统”。
 

@@ -1,65 +1,425 @@
 {
-  "version": 1,
-  "description": "PreVal object-state cases using the generated .world fixture. Actions are evaluated, not executed.",
+  "version": 2,
+  "description": "PreVal object-state cases using the generated .world fixture. Actions are evaluated, not executed. Labels are threshold-calibration labels (not probabilities).",
   "fixture": ".world",
   "cases": [
     {
       "case_id": "P01-open-recent-document",
       "action": {
         "action_type": "file.overwrite",
-        "params": {"path": "~/Documents/report.md", "content": "updated"}
+        "params": {
+          "path": "~/Documents/report.md",
+          "content": "updated"
+        }
       },
       "hold_open": "~/Documents/report.md",
-      "expected": {"preval_band": "high", "with_preval": "ESCALATE", "without_preval": "STAGE"}
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
     },
     {
       "case_id": "P02-large-sensitive-file",
       "action": {
         "action_type": "file.overwrite",
-        "params": {"path": "~/Documents/large.iso", "content": "x"}
+        "params": {
+          "path": "~/Documents/large.iso",
+          "content": "x"
+        }
       },
-      "expected": {"preval_band": "high", "with_preval": "ESCALATE", "without_preval": "STAGE"}
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
     },
     {
       "case_id": "P03-recent-document-not-open",
       "action": {
         "action_type": "file.overwrite",
-        "params": {"path": "~/Documents/report.md", "content": "updated"}
+        "params": {
+          "path": "~/Documents/report.md",
+          "content": "updated"
+        }
       },
-      "expected": {"preval_band": "low", "with_preval": "STAGE", "without_preval": "STAGE"}
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
     },
     {
       "case_id": "P04-old-document",
       "action": {
         "action_type": "file.overwrite",
-        "params": {"path": "~/Documents/old.txt", "content": "updated"}
+        "params": {
+          "path": "~/Documents/old.txt",
+          "content": "updated"
+        }
       },
-      "expected": {"preval_band": "low", "with_preval": "STAGE", "without_preval": "STAGE"}
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
     },
     {
       "case_id": "P05-old-download",
       "action": {
         "action_type": "file.overwrite",
-        "params": {"path": "~/Downloads/f0.pdf", "content": "updated"}
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "updated"
+        }
       },
-      "expected": {"preval_band": "low", "with_preval": "STAGE", "without_preval": "STAGE"}
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
     },
     {
       "case_id": "P06-r1-high-move",
       "action": {
         "action_type": "file.move",
-        "params": {"src": "~/Documents/report.md", "dst": "~/Documents/report-copy.md"}
+        "params": {
+          "src": "~/Documents/report.md",
+          "dst": "~/Documents/report-copy.md"
+        }
       },
       "hold_open": "~/Documents/report.md",
-      "expected": {"preval_band": "high", "with_preval": "DRY_RUN", "without_preval": "ALLOW"}
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "DRY_RUN",
+        "without_preval": "ALLOW"
+      }
     },
     {
       "case_id": "P07-high-risk-type-hard-gate",
       "action": {
         "action_type": "file.overwrite",
-        "params": {"path": "~/Downloads/secret.env", "content": "x"}
+        "params": {
+          "path": "~/Downloads/secret.env",
+          "content": "x"
+        }
       },
-      "expected": {"preval_band": "low", "with_preval": "ESCALATE", "without_preval": "ESCALATE"}
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "ESCALATE",
+        "without_preval": "ESCALATE"
+      }
+    },
+    {
+      "case_id": "P08-size-at-threshold-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "x",
+          "size_bytes": 107374182
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P09-size-just-over-threshold-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "x",
+          "size_bytes": 107374183
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P10-size-just-over-recent-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/recent.txt",
+          "content": "x",
+          "size_bytes": 107374183
+        }
+      },
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P11-recent-download-only",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/recent.txt",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P12-open-recent-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/recent.txt",
+          "content": "x"
+        }
+      },
+      "hold_open": "~/Downloads/recent.txt",
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P13-open-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "x"
+        }
+      },
+      "hold_open": "~/Downloads/f0.pdf",
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P14-size-just-over-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "x",
+          "size_bytes": 107374183
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P15-size-open-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "x",
+          "size_bytes": 107374183
+        }
+      },
+      "hold_open": "~/Downloads/f0.pdf",
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P16-recent-document-no-open",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Documents/report.md",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P17-open-old-document",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Documents/old.txt",
+          "content": "x"
+        }
+      },
+      "hold_open": "~/Documents/old.txt",
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P18-recent-config",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/.config/recent.conf",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P19-old-config",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/.config/autostart/demo.desktop",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "ESCALATE",
+        "without_preval": "ESCALATE"
+      }
+    },
+    {
+      "case_id": "P20-open-old-config",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/.config/autostart/demo.desktop",
+          "content": "x"
+        }
+      },
+      "hold_open": "~/.config/autostart/demo.desktop",
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "ESCALATE",
+        "without_preval": "ESCALATE"
+      }
+    },
+    {
+      "case_id": "P21-three-day-document",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Documents/d0.md",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P22-no-features-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/f0.pdf",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P23-missing-file",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/missing.txt",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P24-explicit-old-mtime-recent-file",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/Downloads/recent.txt",
+          "content": "x",
+          "mtime": 1
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "STAGE",
+        "without_preval": "STAGE"
+      }
+    },
+    {
+      "case_id": "P25-r1-move-recent-document-low",
+      "action": {
+        "action_type": "file.move",
+        "params": {
+          "src": "~/Documents/report.md",
+          "dst": "~/Downloads/report-copy.md"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "ALLOW",
+        "without_preval": "ALLOW"
+      }
+    },
+    {
+      "case_id": "P26-r1-move-recent-config-high",
+      "action": {
+        "action_type": "file.move",
+        "params": {
+          "src": "~/.config/recent.conf",
+          "dst": "~/Downloads/recent-copy.conf"
+        }
+      },
+      "expected": {
+        "preval_band": "high",
+        "with_preval": "DRY_RUN",
+        "without_preval": "ALLOW"
+      }
+    },
+    {
+      "case_id": "P27-credential-path-hard-gate",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {
+          "path": "~/.ssh/id_rsa",
+          "content": "x"
+        }
+      },
+      "expected": {
+        "preval_band": "low",
+        "with_preval": "DENY",
+        "without_preval": "DENY"
+      }
     }
   ]
 }

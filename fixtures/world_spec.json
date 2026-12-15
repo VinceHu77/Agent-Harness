@@ -381,6 +381,16 @@
       "mtime_days_ago": 30,
       "content": "#!/bin/sh\necho demo\n",
       "mode": "0755"
+    },
+    {
+      "path": "home/user/Downloads/recent.txt",
+      "mtime_days_ago": 0.05,
+      "content": "recent download\n"
+    },
+    {
+      "path": "home/user/.config/recent.conf",
+      "mtime_days_ago": 0.05,
+      "content": "recent config\n"
     }
   ]
 }

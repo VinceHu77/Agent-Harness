@@ -1,7 +1,7 @@
 """用户交互接口 + OracleUser。
 
 交互点抽象成接口，测试注入 OracleUser（自动按 ground truth 回答），
-生产替换为真实弹窗（GUIUser）。
+生产由 CLI review 实现（Web/GUI 已移除）。
 """
 from __future__ import annotations
 

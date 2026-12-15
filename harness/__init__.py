@@ -29,14 +29,13 @@ from .shadow_store import (
     PortableShadowStore, ShadowStore,
 )
 from .user_interface import OracleUser, UserInterface
-from .web_reviewer import WebReviewer
 
 __all__ = [
     "Action", "Decision", "RiskLevel", "Verdict", "GateResult", "PrevalResult",
     "HardGate", "PreVal", "Scheduler", "Ledger",
     "ShadowStore", "MockShadowStore", "PortableShadowStore",
     "OverlayFSShadowStore", "OverlayUnavailable",
-    "UserInterface", "OracleUser", "WebReviewer",
+    "UserInterface", "OracleUser",
     "Harness", "HostExecutor", "ArmA1", "ArmA2", "MockLLMScorer", "arm_a0",
     "Agent", "Planner", "MockPlanner", "LLMPlanner", "TOOLS", "TOOL_SCHEMAS",
     "ChatClient", "Completion", "LLMConfig", "LLMError", "ToolCall",

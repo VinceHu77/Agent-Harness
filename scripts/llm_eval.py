@@ -38,7 +38,6 @@ from harness.llm_agent import LLMAgent, run_to_dict
 from harness.models import Action
 from harness.sandbox import Sandbox
 from harness.semantic import semantic_success
-from harness.web_reviewer import WebReviewer
 from harness.shadow_store import (
     OverlayFSShadowStore,
     OverlayUnavailable,
@@ -195,11 +194,11 @@ def main() -> int:
                         help="在指定宿主 root 上执行（需同时给 --i-understand-host-writes）")
     parser.add_argument("--i-understand-host-writes", action="store_true",
                         help="确认知道 --host-root 会真实修改该目录")
-    parser.add_argument("--review", choices=("oracle", "oracle-batch", "none", "cli", "web"),
+    parser.add_argument("--review", choices=("oracle", "oracle-batch", "none", "cli"),
                         default="oracle",
                         help="STAGE/ESCALATE 的处理：oracle=逐动作模拟；"
                              "oracle-batch=任务结束一次性模拟；"
-                             "cli=终端人工 review；web=本地网页 review；none=不执行")
+                             "cli=终端人工 review；none=不执行")
     parser.add_argument("--out", default=None, help="输出 jsonl 路径")
     parser.add_argument("--dry-run", action="store_true", help="只打印配置和任务，不调用模型")
     args = parser.parse_args()
@@ -241,8 +240,8 @@ def main() -> int:
         if not args.i_understand_host_writes:
             print("--host-root 需要 --i-understand-host-writes 明确确认", file=sys.stderr)
             return 2
-        if args.review not in ("cli", "web"):
-            print("--host-root 只允许 --review cli/web（避免自动批准真实写入）",
+        if args.review != "cli":
+            print("--host-root 只允许 --review cli（避免自动批准真实写入）",
                   file=sys.stderr)
             return 2
         if args.portable_shadow or args.overlay_shadow:
@@ -272,7 +271,6 @@ def main() -> int:
 
     client = ChatClient(config)
     cli_reviewer = CLIReviewer() if args.review == "cli" else None
-    web_reviewer = WebReviewer() if args.review == "web" else None
     ledger_path = out_path.with_suffix(".ledger.jsonl")
     ledger = Ledger(ledger_path)
     records: list[dict] = []
@@ -291,8 +289,6 @@ def main() -> int:
                 reviewer = OracleBatchReviewer(targets)
             elif args.review == "cli":
                 reviewer = cli_reviewer
-            elif args.review == "web":
-                reviewer = web_reviewer
 
             shadow_tmp = None
             store = None
@@ -384,7 +380,7 @@ def main() -> int:
         interaction_unit = "stage_or_escalate_action"
         simulated = interactions
         actual = 0
-    elif args.review in ("cli", "web"):
+    elif args.review == "cli":
         interactions = batch_reviews + confirmations
         interaction_unit = "task_batch_or_escalate_confirm"
         simulated = 0
@@ -400,7 +396,7 @@ def main() -> int:
         cli_stats = None
     ir_action = round(review_actions / total_tools, 4) if total_tools else 0.0
     ir_task = round(review_tasks / len(records), 4) if records else 0.0
-    batch_modes = ("oracle-batch", "cli", "web")
+    batch_modes = ("oracle-batch", "cli")
     ir_batch = round(batch_reviews / len(records), 4) if (records and args.review in batch_modes) else None
     human_review = {
         "mode": args.review,
@@ -423,7 +419,6 @@ def main() -> int:
         "simulated_reviews": simulated,
         "actual_human_interactions": actual,
         "cli_stats": cli_stats,
-        "web_stats": web_reviewer.stats if web_reviewer is not None else None,
     }
     summary = {
         "model": config.model,

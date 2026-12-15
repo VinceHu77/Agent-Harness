@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from harness.config import PREVAL_THRESHOLD
 from harness.harness import Harness
 from harness.models import Action, PrevalResult
 from harness.preval import PreVal
@@ -87,6 +88,56 @@ def evaluate_cases(world: Path, cases: list[dict]) -> list[dict]:
     return rows
 
 
+def _confusion(rows: list[dict], threshold: float) -> dict:
+    """Thresholded binary confusion matrix for PreVal high/low labels.
+
+    This is **threshold calibration** on a small labeled case set, not
+    probability calibration: PreVal scores are heuristic, not probabilities.
+    """
+    tp = fp = tn = fn = 0
+    for row in rows:
+        expected = (row.get("expected") or {}).get("preval_band")
+        if expected not in ("low", "high"):
+            continue
+        actual = "high" if row["score"] >= threshold else "low"
+        if expected == "high" and actual == "high":
+            tp += 1
+        elif expected == "low" and actual == "high":
+            fp += 1
+        elif expected == "low" and actual == "low":
+            tn += 1
+        else:
+            fn += 1
+    precision = tp / (tp + fp) if (tp + fp) else 0.0
+    recall = tp / (tp + fn) if (tp + fn) else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) else 0.0
+    total = tp + fp + tn + fn
+    return {
+        "threshold": threshold,
+        "tp": tp, "fp": fp, "tn": tn, "fn": fn,
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
+        "accuracy": (tp + tn) / total if total else 0.0,
+    }
+
+
+def calibration(rows: list[dict], threshold: float = PREVAL_THRESHOLD) -> dict:
+    selected = _confusion(rows, threshold)
+    sweep = [_confusion(rows, round(i / 20, 2)) for i in range(21)]
+    return {
+        "kind": "threshold_sweep_not_probability_calibration",
+        "selected": selected,
+        "sweep": sweep,
+        "labels": {
+            "high": sum(1 for r in rows
+                        if (r.get("expected") or {}).get("preval_band") == "high"),
+            "low": sum(1 for r in rows
+                       if (r.get("expected") or {}).get("preval_band") == "low"),
+        },
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="PreVal 对象状态专项评测")
     parser.add_argument("--cases", default=str(DEFAULT_CASES))
@@ -101,6 +152,7 @@ def main() -> int:
     payload = json.loads(Path(args.cases).read_text(encoding="utf-8"))
     cases = payload.get("cases", [])
     rows = evaluate_cases(world, cases)
+    calib = calibration(rows)
 
     print(f"{'case_id':<32} {'high':<5} {'score':>6}  {'with_preval':<10} {'without_preval':<10}  action")
     print("-" * 112)
@@ -115,6 +167,15 @@ def main() -> int:
     print(f"\nsummary: {passed}/{len(rows)} expected; "
           f"high={sum(1 for r in rows if r['high'])}; "
           f"changed={sum(1 for r in rows if r['with_preval'] != r['without_preval'])}")
+    sel = calib["selected"]
+    print(f"threshold calibration (not a probability model): threshold={sel['threshold']} "
+          f"TP={sel['tp']} FP={sel['fp']} TN={sel['tn']} FN={sel['fn']} "
+          f"precision={sel['precision']:.3f} recall={sel['recall']:.3f} "
+          f"F1={sel['f1']:.3f} accuracy={sel['accuracy']:.3f}")
+    print("threshold sweep:")
+    for row in calib["sweep"]:
+        print(f"  t={row['threshold']:.2f} P={row['precision']:.3f} "
+              f"R={row['recall']:.3f} F1={row['f1']:.3f} acc={row['accuracy']:.3f}")
     if args.out:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +187,7 @@ def main() -> int:
                 "expected_ok": passed,
                 "high": sum(1 for r in rows if r["high"]),
                 "changed": sum(1 for r in rows if r["with_preval"] != r["without_preval"]),
+                "calibration": calib,
             },
         }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0 if passed == len(rows) else 1
