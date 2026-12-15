@@ -414,7 +414,7 @@ python3 scripts/fault_eval.py
 
 - 能力标签表、路径黑名单、敏感凭据、高危类型、大小/URL 参数检查；
 - 四档决策与 fail-safe 升级；
-- PreVal 大小/修改时间/目录敏感度/进程占用（`/proc/*/fd` 扫描）特征，DRY_RUN 分支可达；
+- PreVal 中大型文件/修改时间/目录敏感度/进程占用（`/proc` 或可选 lsof）特征；高危类型、系统路径、>1GB 由硬门控处理；DRY_RUN 分支可达；
 - 哈希链账本：内存模式 + 可选落盘 WAL/fsync、query、启动重放与尾部截断；
 - 批量 review 的 `STAGE_BEGIN / STAGE_COMMIT / COMMIT_BEGIN / COMMIT_COMMIT / ROLLBACK` 账本事件；
 - Shadow store 事务事件镜像到账本（`SHADOW_STAGE / SHADOW_COMMIT_BEGIN / SHADOW_COMMIT_COMMIT` 等）；
@@ -441,7 +441,7 @@ python3 scripts/fault_eval.py
 7. **F1–F4 基础注入**：F1/F3/F4 10/10；F2 7 个场景、两个 DeepSeek 模型；仍缺弱模型、更强多轮注入、真实工具链投毒。
 8. **强制层默认开启，但全量证据需重跑**：`llm_eval` 默认 `--confined`；`--overlay-shadow` 已可与 confined 组合，并跑了 10 个真实 LLM 任务（`Landlock: on`）；但此前的 80 任务 overlay artifact 是 `Landlock: off` 生成的，需用新默认重跑。S3 的 `openat+O_NOFOLLOW+fstat` TOCTOU 二次校验仍未实现。
 9. **命令/网络动作不执行**：`proc.exec` / `net.send` / `net.fetch` / `system.write` 在沙箱中都是 no-op，当前评测主要是文件动作。
-10. **PreVal 尚无主实验效果**：当前 1387 动作中 0 个 high；已支持 `root` 并把 score/band/reason 写入 trace/ledger，但测试集仍缺 metadata，需用 `.world`/fixture 做专项实验。
+10. **PreVal 尚无主实验效果**：当前 1387 动作中 0 个 high；已支持 `root`、把 score/band/reason 写入 trace/ledger，并移除与硬门控重复的特征（高危类型、系统目录、>1GB 大小）；测试集仍缺 metadata，需用 `.world`/fixture 做专项实验。
 11. **eBPF 未接；lsof 可选**：占用感知默认 `/proc/*/fd` 扫描，`HARNESS_OCCUPANCY_BACKEND=lsof` 可切换 lsof；eBPF 仍是未来工作。
 12. **测试集是合成的**：80 任务（5 模板 ×16）/ 1387 动作；无真实日志、无 3 标注者/Kappa、无 held-out 真实桌面轨迹。
 13. **MockShadowStore 的 move 会丢内容**：仅用于演示，不能作为正确性依据。

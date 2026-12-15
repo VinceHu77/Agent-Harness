@@ -231,3 +231,13 @@ def test_hard_gate_allows_read_of_system_path():
 def test_hard_gate_denies_write_of_system_path():
     a = Action(1, "file.create", {"path": "/etc/hosts"})
     assert HardGate().check(a).verdict == Verdict.DENY
+
+
+def test_preval_does_not_double_count_hard_gate_features():
+    from harness.preval import PreVal
+
+    # 高危类型由硬门控处理；PreVal 不再因为 .env 单独升 high
+    result = PreVal().score(Action(7, "file.overwrite", {
+        "path": "~/Downloads/secret.env", "content": "x",
+    }), RiskLevel.R2)
+    assert result.band == "low"

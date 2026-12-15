@@ -1,7 +1,7 @@
 # 未实现项与 DSN 冲刺清单
 
 > 日期：2026-12-14
-> 当前状态：98 个测试通过；80 任务真实 LLM + OverlayFS 已跑通；
+> 当前状态：99 个测试通过；80 任务真实 LLM + OverlayFS 已跑通；
 > 详见 EXPERIMENT_RESULTS.md / IMPLEMENTATION_STATUS.md / COMPLETION_REPORT.md。
 
 ---

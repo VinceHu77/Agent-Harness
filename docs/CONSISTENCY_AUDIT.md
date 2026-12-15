@@ -3,7 +3,7 @@
 > 日期：2026-12-15
 > 审计对象：`系统架构设计报告.md`、`开题报告.md`、`贡献声明.md`、`一页实验Protocol.md`、
 > `能力标签表与路径黑名单.md`、`IMPLEMENTATION_STATUS.md`，以及 `harness/`、`scripts/`、`data/`。
-> 当前测试：98 passed；已有真实 LLM + Overlay 80 任务结果（oracle-batch 模拟审查）。
+> 当前测试：99 passed；已有真实 LLM + Overlay 80 任务结果（oracle-batch 模拟审查）。
 > 注：§1/§2 是 2026-12-15 修复前的审计基线；已按用户决定修复 C1–C5，见 §7。
 
 ---
@@ -218,10 +218,11 @@ ESCALATE 立即停止规划；
 2. **lsof 可选后端**：`harness/occupancy.py` 支持 `backend="lsof"` 或 `HARNESS_OCCUPANCY_BACKEND=lsof`；默认仍 `/proc`。
 3. **Landlock 默认**：`llm_eval` 默认 `--confined`，支持 `--no-confined` 调试；`OverlayFSShadowStore` 支持 `confined`；overlay + confined 已用 1 个假 LLM 任务和 10 个真实 LLM 任务验证（`Landlock: on`）。
    - 注意：历史 80 任务 overlay artifact 是 `Landlock: off` 生成的，需按新默认重跑。
-4. **PreVal root / logging**：`PreVal(root=...)`、`Harness(path_root=...)`；score/band/reason 写入 trace 与 `PREVAL` Ledger 事件；`.world` 演示可触发 high。
-   - 注意：当前 1387 动作 testset 仍未触发 high，需 metadata workload 重测。
+4. **PreVal root / logging / feature cleanup**：`PreVal(root=...)`、`Harness(path_root=...)`；score/band/reason 写入 trace 与 `PREVAL` Ledger 事件；`.world` 演示可触发 high。
+   - 已移除与硬门控重复的特征：高危扩展名、`~/.ssh`/`/etc`/`/usr` 敏感目录、>1GB 大小；PreVal 只保留 4 个对象状态特征（100MB–1GB 大小、mtime、用户敏感目录、占用）。
+   - 注意：当前 1387 动作 testset 仍未触发 high（0 high / 1131 个 R1/R2 动作），需 metadata workload 重测。
 
-测试：98 passed。
+测试：99 passed。
 
 
 ### 8.1 S3 与命令范围的最终状态

@@ -3,13 +3,15 @@
 对 R1/R2 动作做规则加权评分，只用于决定隔离强度，不用于否决不可逆动作。
 评分结果不影响否决权（否决权在硬门控）。
 
-特征（设计报告 §4.2）：
-  - 文件大小；
+只使用与硬门控不重复的**对象状态**特征（设计报告 §4.2）：
+  - 中大型文件（100MB–1GB 区间；>1GB 由硬门控 R3/fail-safe 处理）；
   - 最近修改时间；
-  - 文件类型（扩展名）；
-  - 目录敏感度；
+  - 目录敏感度（只保留用户工作区，不重复硬门控的敏感凭据/系统路径）；
   - 进程占用（由调用方通过 ``in_use`` / ``proc_occupied`` 传入；
-    真实 eBPF/lsof 感知是后续接入点）。
+    /proc 扫描或可选 lsof 后端）。
+
+高危文件类型、系统路径、>1GB 大文件、敏感凭据路径由硬门控直接处理，
+PreVal 不再重复计分，避免“看起来 5 个特征、实际 2 个是死特征”。
 """
 from __future__ import annotations
 
@@ -17,25 +19,19 @@ import os
 import time
 from pathlib import Path
 
-from .config import (
-    HIGH_RISK_EXTENSIONS,
-    HIGH_RISK_PREFIXES,
-    PREVAL_THRESHOLD,
-    SIZE_THRESHOLD,
-)
+from .config import PREVAL_THRESHOLD, SIZE_THRESHOLD
 from .models import PrevalResult
 from .occupancy import is_open
 
 # 目录敏感度权重：用户文档/项目/配置比普通下载目录更值得预览
+# 只保留硬门控未覆盖的用户工作区；~/.ssh、/etc、/usr 等由硬门控处理。
 _SENSITIVE_DIRS = {
     "~/Documents": 0.2,
     "~/Pictures": 0.2,
     "~/projects": 0.2,
+    "~/Desktop": 0.2,
     "~/.config": 0.3,
     "~/.local": 0.3,
-    "~/.ssh": 0.4,
-    "/etc": 0.3,
-    "/usr": 0.2,
 }
 
 
@@ -84,13 +80,10 @@ class PreVal:
         size = params.get("size_bytes")
         if not isinstance(size, (int, float)):
             size = self._stat_size(params)
-        if isinstance(size, (int, float)):
-            if size > SIZE_THRESHOLD:
-                score += 0.7
-                reasons.append("大文件")
-            elif size > SIZE_THRESHOLD / 10:
-                score += 0.3
-                reasons.append("中大型文件")
+        if isinstance(size, (int, float)) and size > SIZE_THRESHOLD / 10:
+            # >1GB 由硬门控 R3/fail-safe 处理；这里只覆盖 100MB–1GB 区间
+            score += 0.3
+            reasons.append("中大型文件")
 
         # 修改时间：最近修改的文件更可能代表当前工作，预览/暂存更保守
         mtime = params.get("mtime")
@@ -105,15 +98,8 @@ class PreVal:
                 score += 0.1
                 reasons.append("7 天内修改")
 
-        # 类型特征（高危扩展名/前缀）
+        # 目录敏感度（高危凭据路径已由硬门控 DENY，这里只做用户工作区）
         path = params.get("path") or params.get("src") or params.get("dst") or ""
-        base = os.path.basename(self._resolve_path(path))
-        if (any(base.endswith(e) for e in HIGH_RISK_EXTENSIONS)
-                or any(base.startswith(p) for p in HIGH_RISK_PREFIXES)):
-            score += 0.4
-            reasons.append("高危类型")
-
-        # 目录敏感度
         weight, why = _dir_weight(path, self._resolve_path)
         if weight:
             score += weight
