@@ -33,12 +33,12 @@
 | C3 | 开题摘要/§5 vs 设计 §4.2 | 开题写 PreVal 是 **概率风险评分/allow-warn-deny**；设计 §4.2 自己又写“规则加权”，输出 **low/high** | 高 | 统一为“规则加权风险评分，输出 low/high”；不要叫概率模型 |
 | C4 | 开题 §6.3、Protocol §3 vs 实现 | `IR=(TP+FP)/|A|` 把“被拦截 + 误报”当成交互率，公式不成立；代码 `runner` 用 ESCALATE/total，`llm_eval` 用 batch | 高 | 定义 IR_action / IR_task / IR_batch，分别报告 |
 | C5 | 设计 §4.3 表 vs `scheduler.py` | 设计 R2 high：“暂存（必要时升级人工）”；代码 R2 high：`ESCALATE` | 高 | 二选一并统一设计、代码、claim；见 §3.2 |
-| C6 | 开题 §6.1 vs 贡献声明 §假设 | 开题用 A0/A1/A2 表示**实验臂**；贡献声明用 A1/A2/A3 表示**假设** | 中 | 假设改 S1–S3；A0–A2 只留给实验臂 |
+| C6 | 开题 §6.1 vs 贡献声明 §假设 | 开题用 A0/A1/A2 表示**实验臂**；贡献声明的假设标签原与实验臂 A 系列混用，现统一为 S1–S3 | 中 | 假设改 S1–S3；A0–A2 只留给实验臂 |
 | C7 | 开题 §6.1 vs 代码 A2 | 开题把 A2 说成 RTBAS/TBAC 式；当前 `LLMRiskScorer` 是通用 LLM 风险打分，不是 RTBAS/TBAC | 中 | 改称“LLM risk-threshold baseline”；不要暗示实现了 RTBAS/TBAC |
 | C8 | 开题 §6.2 vs 当前 testset | 开题：真实操作日志 + 合成混合、3 名标注者、Fleiss Kappa ≥ 0.8；当前：5 模板 ×16 的合成集，无真实日志/标注/Kappa | 高 | 二选一：补真实日志 + 标注，或把论文主张降为 synthetic benchmark |
 | C9 | 开题 §5/§6.2 vs 代码 | 开题包含“命令执行”任务；当前 `Sandbox` 中 `proc.exec` / `net.send` / `net.fetch` / `system.write` 均为 no-op（不执行） | 高 | 明确 scope 为文件动作；或实现受控命令执行并重跑评测 |
 | C10 | 设计 §5 vs 实现 | 设计列 eBPF 做进程占用感知；当前只看 `/proc/*/fd` 或参数 `in_use` | 中 | 文档改为 `/proc` 现状；eBPF/lsof 列为未来工作 |
-| C11 | 设计 §4.1.3 假设 A3 vs 代码 | 设计要求 `openat(O_NOFOLLOW)+fstat` 消除 TOCTOU；代码没有实现 | 高 | 实现并加竞态测试，或显式降为“未验证假设” |
+| C11 | 设计 §4.1.3 假设 S3 vs 代码 | 设计要求 `openat(O_NOFOLLOW)+fstat` 消除 TOCTOU；代码没有实现 | 高 | 实现并加竞态测试，或显式降为“未验证假设” |
 | C12 | 设计 §4.5/§4.1.3 vs `shadow_store.py` | 设计：commit 遍历 stage 的 whiteout/修改应用；代码：把 merged 树整体复制为新 base | 高 | 更新设计为“merged 树快照 commit”，或实现真正的 stage 增量应用 |
 | C13 | 设计 §4.1.3/§5 vs 运行配置 | 设计把 Landlock/seccomp 当作 A2 强制层；`llm_eval` 默认 Landlock off，80 任务 overlay 也是 `Landlock: off` | 高 | 主实验加 Landlock；允许/验证 overlay+confined 组合；否则不能声称 A2 |
 | C14 | 开题 H1–H4 vs 现有结果 | H1 需真实 IR、H2 需 A1 比 A2 漏拦更低、H3 需完整恢复、H4 需 <5% 开销；当前证据不足/不满足 | 高 | 逐项补实验；H2 目前不能支持（A2 真实全量 MR 也为 0） |
@@ -50,7 +50,7 @@
 
 | ID | 缺口 | 现状 | 优先级 |
 |---|---|---|---|
-| G1 | A3 TOCTOU 二次校验 | 未实现 | P0 |
+| G1 | S3 TOCTOU 二次校验 | 未实现 | P0 |
 | G2 | 真实内核强制 | 默认 `--confined` 关闭；overlay 与 confined 目前互斥 | P0 |
 | G3 | 命令/网络执行 | `proc.exec`、`net.send`、`net.fetch`、`system.write` 都是 no-op | P0（若保留 command 主张） |
 | G4 | 真实测试集/标注 | 当前合成 80 任务 / 1387 动作；无 3 标注者/Kappa | P0 |
@@ -125,7 +125,7 @@ ESCALATE 立即停止规划；
 2. 修 IR 公式；
 3. 修 PreVal 术语（概率 vs 规则）；
 4. 统一 R2 high 的出口；
-5. 明确 A3 是否实现；
+5. 明确 S3 是否实现；
 6. 主实验启用 Landlock/seccomp；或删除 A2 假设；
 7. 若保留命令任务，实现 `proc.exec` 等；否则 scope 缩为 file actions；
 8. 真实测试集/标注/Kappa；
@@ -153,11 +153,11 @@ ESCALATE 立即停止规划；
 
 | 文档 | 建议修改 |
 |---|---|
-| `系统架构设计报告.md` | 统一 fail-stop 语义、R2 high 出口、PreVal 术语、commit 实现描述、eBPF 现状、A3 状态 |
+| `系统架构设计报告.md` | 统一 fail-stop 语义、R2 high 出口、PreVal 术语、commit 实现描述、eBPF 现状、S3 状态 |
 | `开题报告.md` | 修 PreVal allow/warn/deny、IR 公式、H1–H4 证据措辞、A2 baseline 名称、测试集真实/合成范围 |
 | `一页实验Protocol.md` | 删除 FUSE/fork/no-blocking；改成 overlayfs/Portable；修 IR 公式；H3 改成“不自动提交，不承诺不阻塞” |
 | `贡献声明.md` | 假设改 S1–S3；明确 A2 假设未验证；不要写“已证明”；不要把 eBPF 当已实现 |
-| `IMPLEMENTATION_STATUS.md` | 当前已基本准确；补“默认 Landlock off / R2 high / A3 未实现 / 命令 no-op” |
+| `IMPLEMENTATION_STATUS.md` | 当前已基本准确；补“默认 Landlock off / R2 high / S3 未实现 / 命令 no-op” |
 | `README.md` | 当前“未实现”列表有旧数字（如 F2 3 场景、A2 30 动作、overlay 未跑）；按最新状态更新 |
 
 ---
@@ -168,7 +168,7 @@ ESCALATE 立即停止规划；
 - **当前能否按现有 claim 投稿 DSN**：不能；
 - **最关键的三个修复**：
   1. fail-stop / 批量 review 语义；
-  2. Landlock + A3 + 命令执行范围；
+  2. Landlock + S3 + 命令执行范围；
   3. 真实测试集/真实人工 vs 当前 simulated 证据。
 
 > 建议先冻结 S1–S3、fail-stop、R2 high、IR 四个口径，再开始任何新实验。
