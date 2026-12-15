@@ -7,7 +7,7 @@ venv/
 *.egg-info/
 build/
 dist/
-
+docs/
 # 运行时产物
 runs/
 *.jsonl
