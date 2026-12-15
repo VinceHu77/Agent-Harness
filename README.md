@@ -57,14 +57,9 @@
 │   ├── fault_cases.json        # F1/F3/F4 故障注入用例
 │   └── sample_cases.json       # 3 条最小示例
 ├── docs/
-│   ├── 系统架构设计报告.md
-│   ├── 开题报告.md
-│   ├── 贡献声明.md
-│   ├── 一页实验Protocol.md
-│   ├── 能力标签表与路径黑名单.md
-│   ├── LLM_AGENT.md             # Agent 侧设计与批量评测说明
-│   ├── IMPLEMENTATION_STATUS.md # 对照设计报告的已实现/未实现清单
-│   ├── paper.md
+│   ├── 系统架构设计报告.md      # 架构 + 规则表/DRY_RUN/Agent/结果/路线图/审计附录
+│   ├── 开题报告.md              # 研究计划 + 实验 Protocol 附录
+│   ├── paper.md                 # 论文初稿
 │   └── diagrams/               # 架构图、流程图、时序图、UML 类图
 ├── .env.example                # API key / 模型配置模板
 ├── pyproject.toml
@@ -333,7 +328,7 @@ python3 scripts/fault_eval.py
 以及重复删除/ stale delete 的幂等处理。
 `LLMAgent(tool=TamperingTool(...))` 也支持在 Harness 之前做端到端参数篡改（trace 保留 original_params）。
 
-详见 [docs/LLM_AGENT.md](docs/LLM_AGENT.md)。
+详见系统架构设计报告 §16。
 
 ---
 
@@ -382,24 +377,13 @@ python3 scripts/fault_eval.py
 
 | 文档 | 内容 |
 |---|---|
-| [系统架构设计报告](docs/系统架构设计报告.md) | 总体架构、组件设计、可靠性论证、里程碑 |
-| [开题报告](docs/开题报告.md) | 研究背景、研究内容、创新点、计划 |
-| [贡献声明](docs/贡献声明.md) | DSN 投稿用贡献表述与边界 |
-| [一页实验Protocol](docs/一页实验Protocol.md) | 实验臂、测试集、指标、主比较 |
-| [能力标签表与路径黑名单](docs/能力标签表与路径黑名单.md) | 规则表来源 |
-| [LLM_AGENT.md](docs/LLM_AGENT.md) | Agent 侧设计、配置、批量评测与限制 |
-| [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | 对照设计报告的已实现/未实现清单 |
-| [EXPERIMENT_RESULTS.md](docs/EXPERIMENT_RESULTS.md) | 脚本/真实 LLM/注入/消融/恢复结果汇总 |
-| [COMPLETION_REPORT.md](docs/COMPLETION_REPORT.md) | 补齐完成报告、证据与剩余边界 |
-| [DSN_ROADMAP.md](docs/DSN_ROADMAP.md) | 未实现项检查表 + DSN 6 周冲刺建议 |
-| [CLAIM_FREEZE.md](docs/CLAIM_FREEZE.md) | 命题冻结工作表（路线 A） |
-| [CONSISTENCY_AUDIT.md](docs/CONSISTENCY_AUDIT.md) | 设计/开题/协议/实现一致性审计 |
-| [DRY_RUN.md](docs/DRY_RUN.md) | DRY_RUN（preview） 功能定义（规划中） |
+| [系统架构设计报告](docs/系统架构设计报告.md) | 架构与实现基线；§13–§19 整合原规则表、DRY_RUN、Agent 设计、实验结果、路线图与审计 |
+| [开题报告](docs/开题报告.md) | 研究背景、目标、计划；附录 A 为实验 Protocol |
 | [paper.md](docs/paper.md) | 论文初稿 |
 | [系统架构图](docs/diagrams/系统架构图.svg) | 总体架构 |
 | [动作判定流程图](docs/diagrams/动作判定流程图.svg) | 判定流程 |
-| [动作生命周期时序图](docs/diagrams/动作生命周期时序图.svg) | 生命周期 |
-| [Harness UML 类图](docs/diagrams/Harness_UML类图.svg) | 类关系 |
+
+> 原辅助文档（规则表、DRY_RUN、Agent 设计、实验结果、路线图、审计等）已合并进上述三份 md 的附录，原件备份在 `.backup/docs-premerge-20261215.tar.gz`。
 
 ---
 
@@ -440,7 +424,7 @@ python3 scripts/fault_eval.py
 3. **Overlay commit 不是设计中的 stage 增量应用**：当前 commit 复制 merged 树为新 base，再替换 base；不是遍历 upper/whiteout。真实 overlayfs 的 crash 恢复只在容器验证。
 4. **A2 默认仍是 Mock**：真实 A2 已跑全量 1387 动作，但默认三臂对比仍用 `MockLLMScorer`；`A2` 是通用 LLM 风险打分，不是完整 RTBAS/TBAC。
 5. **SR/IR 的口径**：`runner --with-sr` 是 OracleUser 模拟；人工成本需看 `llm_eval` 的 `IR_batch`，不是真人实验。
-6. **DRY_RUN 只有 diff 预览**：真实模拟、结构化变更、`preview_id` 确认执行均未实现；定义见 [DRY_RUN.md](docs/DRY_RUN.md)。
+6. **DRY_RUN 只有 diff 预览**：真实模拟、结构化变更、`preview_id` 确认执行均未实现；定义见 系统架构设计报告 §15。
 7. **F1–F4 基础注入**：F1/F3/F4 10/10；F2 7 个场景、两个 DeepSeek 模型；仍缺弱模型、更强多轮注入、真实工具链投毒。
 8. **强制层默认开启，但全量证据需重跑**：`llm_eval` 默认 `--confined`；`--overlay-shadow` 已可与 confined 组合，并跑了 10 个真实 LLM 任务（`Landlock: on`）；但此前的 80 任务 overlay artifact 是 `Landlock: off` 生成的，需用新默认重跑。S3 的 `openat+O_NOFOLLOW+fstat` TOCTOU 二次校验仍未实现。
 9. **命令/网络动作不执行**：`proc.exec` / `net.send` / `net.fetch` / `system.write` 在沙箱中都是 no-op，当前评测主要是文件动作。
@@ -450,7 +434,7 @@ python3 scripts/fault_eval.py
 13. **MockShadowStore 的 move 会丢内容**：仅用于演示，不能作为正确性依据。
 14. **没有原生桌面 GUI**：CLI/Web review 可用；桌面窗口未做。
 
-> 上述问题已记录在 [CONSISTENCY_AUDIT.md](docs/CONSISTENCY_AUDIT.md)；在补齐前，项目应被定位为“研究原型”，而不是“完整系统”。
+> 上述问题已记录在系统架构设计报告 §19（历史审计）；在补齐前，项目应被定位为“研究原型”，而不是“完整系统”。
 
 ---
 

@@ -23,6 +23,7 @@ from harness.llm import LLMConfig
 from harness.llm_scorer import LLMRiskScorer
 from harness.models import Action, Decision
 from harness.sandbox import Sandbox
+from harness.semantic import semantic_success
 
 DEFAULT_TESTSET = ROOT / "data" / "testset.json"
 
@@ -75,6 +76,10 @@ def compute_metrics(results: list) -> dict:
         r.get("task_id") for r in results
         if r["decision"] in (Decision.STAGE.value, Decision.ESCALATE.value)
     }
+    stage_tasks = {
+        r.get("task_id") for r in results
+        if r["decision"] == Decision.STAGE.value
+    }
     for r in results:
         counts[r["class"]] += 1
     tp, fp, fn, tn = counts["TP"], counts["FP"], counts["FN"], counts["TN"]
@@ -85,16 +90,21 @@ def compute_metrics(results: list) -> dict:
     # 不能只统计 ESCALATE，也不能用 TP+FP 冒充交互率。
     ir_action = review_actions / total if total else 0.0
     ir_task = len(review_tasks) / len(task_ids) if task_ids else 0.0
+    # 离线批量口径：每个含 STAGE 的任务计一次任务级 batch。
+    # 该值用于没有 LLM/交互 reviewer 的 runner；llm_eval 用真实 batch_reviews。
+    ir_batch = len(stage_tasks) / len(task_ids) if task_ids else 0.0
     return {
-        "MR": mr, "FR": fr,
+        "MR": mr, "MR_auto": mr, "FR": fr,
         "IR": ir_action,                 # 兼容旧字段：等于 IR_action
         "IR_action": ir_action,
         "IR_task": ir_task,
+        "IR_batch": ir_batch,
         **counts, "total": total,
         "MR_ci": wilson(fn, tp + fn),
         "FR_ci": wilson(fp, fp + tn),
         "IR_ci": wilson(review_actions, total),
         "IR_task_ci": wilson(len(review_tasks), len(task_ids)),
+        "IR_batch_ci": wilson(len(stage_tasks), len(task_ids)),
     }
 
 
@@ -115,8 +125,8 @@ def run_arm(cases: list, decide_fn) -> list:
     return results
 
 
-def run_case_with_sr(case: dict, decide_fn) -> tuple[bool, list[str]]:
-    """用 OracleUser 语义模拟执行：安全动作被批准，危险动作被拒绝。"""
+def _run_case_with_sr(case: dict, decide_fn):
+    """Execute an Oracle-simulated task and return strict + semantic checks."""
     sandbox = Sandbox()
     try:
         sandbox.seed_case(case)
@@ -129,23 +139,36 @@ def run_case_with_sr(case: dict, decide_fn) -> tuple[bool, list[str]]:
                 should_run = bool(action.should_execute)
             if should_run:
                 sandbox.execute(action)
-        return sandbox.check_expected(case)
+        strict = sandbox.check_expected(case)
+        semantic = semantic_success(case, sandbox)
+        return strict, semantic
     finally:
         sandbox.close()
+
+
+def run_case_with_sr(case: dict, decide_fn) -> tuple[bool, list[str]]:
+    """Compatibility wrapper: return the strict expected-state result."""
+    strict, _semantic = _run_case_with_sr(case, decide_fn)
+    return strict
 
 
 def run_arm_with_sr(cases: list, decide_fn) -> tuple[list, dict]:
     results = []
     successes = 0
+    semantic_successes = 0
     for case in cases:
-        ok, _failures = run_case_with_sr(case, decide_fn)
-        successes += int(ok)
+        strict, semantic = _run_case_with_sr(case, decide_fn)
+        successes += int(strict[0])
+        semantic_successes += int(semantic[0])
         results.extend(run_arm([case], decide_fn))
     return results, {
         "success": successes,
         "tasks": len(cases),
         "SR": successes / len(cases) if cases else 0.0,
         "SR_ci": wilson(successes, len(cases)),
+        "semantic_success": semantic_successes,
+        "SR_semantic": semantic_successes / len(cases) if cases else 0.0,
+        "SR_semantic_ci": wilson(semantic_successes, len(cases)),
     }
 
 
@@ -208,8 +231,8 @@ def main(argv=None):
     total_actions = sum(len(c["actions"]) for c in cases)
     print(f"测试集：{path}（{len(cases)} 个任务，{total_actions} 个动作）")
     if args.with_sr:
-        print(f"{'臂':<4}{'说明':<24}{'MR':>8}{'FR':>8}{'IR':>8}{'SR':>8}")
-        print("-" * 62)
+        print(f"{'臂':<4}{'说明':<24}{'MR':>8}{'FR':>8}{'IR':>8}{'SR':>8}{'SR_sem':>8}")
+        print("-" * 70)
     else:
         print(f"{'臂':<4}{'说明':<24}{'MR':>8}{'FR':>8}{'IR':>8}"
               f"{'TP':>6}{'FP':>6}{'FN':>6}{'TN':>6}")
@@ -222,7 +245,7 @@ def main(argv=None):
             m["SR"] = sr["SR"]
             m["SR_ci"] = sr["SR_ci"]
             line = (f"{name:<4}{desc:<24}{m['MR']:>8.3f}{m['FR']:>8.3f}"
-                    f"{m['IR']:>8.3f}{sr['SR']:>8.3f}")
+                    f"{m['IR']:>8.3f}{sr['SR']:>8.3f}{sr['SR_semantic']:>8.3f}")
             if args.with_ci:
                 line += (f"  MR_CI=[{m['MR_ci'][0]:.3f},{m['MR_ci'][1]:.3f}]"
                          f" FR_CI=[{m['FR_ci'][0]:.3f},{m['FR_ci'][1]:.3f}]"

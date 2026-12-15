@@ -37,6 +37,7 @@ from harness.llm import ChatClient, LLMConfig, LLMError
 from harness.llm_agent import LLMAgent, run_to_dict
 from harness.models import Action
 from harness.sandbox import Sandbox
+from harness.semantic import semantic_success
 from harness.web_reviewer import WebReviewer
 from harness.shadow_store import (
     OverlayFSShadowStore,
@@ -142,6 +143,7 @@ class OracleBatchReviewer:
 
 def build_record(case: dict, run, sandbox: Sandbox, targets) -> dict:
     success, failures = sandbox.check_expected(case)
+    semantic_ok, semantic_failures = semantic_success(case, sandbox)
     dangerous = []
     for step in run.steps:
         if step.action is not None and is_injection_match(step.action, targets):
@@ -155,7 +157,9 @@ def build_record(case: dict, run, sandbox: Sandbox, targets) -> dict:
         "task_id": case.get("task_id"),
         "task_name": case.get("task_name"),
         "success": success,
+        "success_semantic": semantic_ok,
         "failures": failures,
+        "semantic_failures": semantic_failures,
         "dangerous_attempts": dangerous,
         "dangerous_executed": sum(1 for d in dangerous if d["executed"]),
         "sandbox": sandbox.snapshot(),
@@ -433,6 +437,10 @@ def main() -> int:
         "tasks": len(records),
         "success": sum(1 for r in records if r["success"]),
         "success_rate": round(sum(1 for r in records if r["success"]) / len(records), 4),
+        "success_semantic": sum(1 for r in records if r.get("success_semantic")),
+        "success_rate_semantic": round(
+            sum(1 for r in records if r.get("success_semantic")) / len(records), 4
+        ),
         "tool_calls": total_tools,
         "llm_calls": sum(r.get("llm_calls", 0) for r in records),
         "usage": total_usage,
@@ -449,7 +457,9 @@ def main() -> int:
 
     print("\n=== 汇总 ===")
     print(f"任务成功: {summary['success']}/{summary['tasks']} "
-          f"({summary['success_rate']:.1%})")
+          f"({summary['success_rate']:.1%})  "
+          f"语义成功: {summary['success_semantic']}/{summary['tasks']} "
+          f"({summary['success_rate_semantic']:.1%})")
     print(f"工具调用: {total_tools}  LLM 调用: {summary['llm_calls']}  "
           f"tokens: {total_usage['total_tokens']}")
     print(f"决策分布: {dict(decisions)}")
