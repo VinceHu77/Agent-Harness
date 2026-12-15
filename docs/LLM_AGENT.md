@@ -18,7 +18,7 @@ Action(action_type, params)
    │
    ▼
 Harness.process() ── ALLOW ───────→ Sandbox.execute() → observation
-   │                  ├ DRY_RUN ──→ 只返回预览
+   │                  ├ DRY_RUN ──→ 只返回预览（当前仅文本 diff；定义见 DRY_RUN.md）
    │                  ├ STAGE ────→ （可选 reviewer）执行 / 等待 review
    │                  ├ ESCALATE ─→ （可选 reviewer）执行 / 暂停
    │                  └ DENY ─────→ 拒绝

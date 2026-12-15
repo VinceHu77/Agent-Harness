@@ -14,6 +14,7 @@
 > 任务结束的批量可逆 review 在不降低自动安全性的前提下减少人工审查事件。
 
 - **出口定义**：R1 high → DRY_RUN；R2 low → STAGE；R2 high / R3 → ESCALATE；`STAGE` 不执行但规划可继续收集 batch；`ESCALATE` 立即停止规划。
+- **DRY_RUN（preview）**：只用于 R1 high；当前仅文本 diff 预览，真实模拟与确认执行是后续工作；不属于安全下界。
 - **适合**：DSN 正会系统论文。
 - **必须补**：真实任务、真实宿主/overlay、真人 review、形式化假设、多 seed。
 

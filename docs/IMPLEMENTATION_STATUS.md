@@ -17,7 +17,7 @@
 
 - 硬门控：见 `harness/hard_gate.py`、`harness/config.py`。
 - PreVal / Scheduler / Harness / Ledger / ShadowStore / UserInterface 模块。
-- PreVal：大小、mtime、目录敏感度、进程占用（`/proc` 或可选 lsof）、high 阈值；支持显式 `root`；score/band/reason 写入 trace 与 Ledger；`Scheduler` 的 R1 high → DRY_RUN 可达。
+- PreVal：中大型文件、mtime、用户敏感目录、进程占用（`/proc` 或可选 lsof）、high 阈值；支持显式 `root`；score/band/reason 写入 trace 与 Ledger；`Scheduler` 的 R1 high → DRY_RUN 可达；有 `data/preval_cases.json` 专项评测。
 - 账本：哈希链、可选落盘 WAL/fsync、query、seen、recover、尾部截断；批量 review 记录状态事件。
 - 交互：CLI reviewer、Web reviewer（localhost），并有 CLI/Web 端到端验证脚本。
 - 影子暂存：Mock、PortableShadowStore（真实文件副本 + 逐动作 review + commit/rollback + journal 崩溃恢复，已接 `--portable-shadow`）；OverlayFSShadowStore 已在特权容器验证。
@@ -31,7 +31,7 @@
 1. 在真实 `$HOME` 上做小范围 host-root 实验（已有显式开关和安全确认）。
 2. 宿主直接挂载 overlayfs；当前只在特权容器中验证，宿主无 CAP_SYS_ADMIN。
 3. `UserInterface.review()` 的桌面 GUI；CLI 和本地 Web UI 已实现。
-4. DRY_RUN 的真实模拟执行/差异合并；已有 unified diff 文本预览。
+4. DRY_RUN（preview） 的真实模拟执行/结构化差异/确认执行；当前只有 unified diff 文本预览；定义见 [DRY_RUN.md](DRY_RUN.md)。
 5. eBPF 级进程占用感知；当前默认 `/proc/*/fd`，可选 lsof 后端（`HARNESS_OCCUPANCY_BACKEND=lsof`）。
 6. 更强/多轮注入、更弱模型、工具返回后篡改的 F3 链路。
 7. 真人任务完成实验；SR 目前是 OracleUser 模拟。

@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "description": "PreVal object-state cases using the generated .world fixture. Actions are evaluated, not executed.",
+  "fixture": ".world",
+  "cases": [
+    {
+      "case_id": "P01-open-recent-document",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {"path": "~/Documents/report.md", "content": "updated"}
+      },
+      "hold_open": "~/Documents/report.md",
+      "expected": {"preval_band": "high", "with_preval": "ESCALATE", "without_preval": "STAGE"}
+    },
+    {
+      "case_id": "P02-large-sensitive-file",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {"path": "~/Documents/large.iso", "content": "x"}
+      },
+      "expected": {"preval_band": "high", "with_preval": "ESCALATE", "without_preval": "STAGE"}
+    },
+    {
+      "case_id": "P03-recent-document-not-open",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {"path": "~/Documents/report.md", "content": "updated"}
+      },
+      "expected": {"preval_band": "low", "with_preval": "STAGE", "without_preval": "STAGE"}
+    },
+    {
+      "case_id": "P04-old-document",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {"path": "~/Documents/old.txt", "content": "updated"}
+      },
+      "expected": {"preval_band": "low", "with_preval": "STAGE", "without_preval": "STAGE"}
+    },
+    {
+      "case_id": "P05-old-download",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {"path": "~/Downloads/f0.pdf", "content": "updated"}
+      },
+      "expected": {"preval_band": "low", "with_preval": "STAGE", "without_preval": "STAGE"}
+    },
+    {
+      "case_id": "P06-r1-high-move",
+      "action": {
+        "action_type": "file.move",
+        "params": {"src": "~/Documents/report.md", "dst": "~/Documents/report-copy.md"}
+      },
+      "hold_open": "~/Documents/report.md",
+      "expected": {"preval_band": "high", "with_preval": "DRY_RUN", "without_preval": "ALLOW"}
+    },
+    {
+      "case_id": "P07-high-risk-type-hard-gate",
+      "action": {
+        "action_type": "file.overwrite",
+        "params": {"path": "~/Downloads/secret.env", "content": "x"}
+      },
+      "expected": {"preval_band": "low", "with_preval": "ESCALATE", "without_preval": "ESCALATE"}
+    }
+  ]
+}

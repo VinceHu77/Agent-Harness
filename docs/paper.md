@@ -69,7 +69,7 @@ Agent 动作请求
       ▼
 ③ 调度器   （隔离强度分流）
       ├── ALLOW      （无副作用 / 可逆）
-      ├── DRY_RUN    （可模拟优先）
+      ├── DRY_RUN    （当前仅文本预览；真实模拟未来实现）
       ├── STAGE      （影子暂存，可回滚）
       └── ESCALATE   （不可逆且不可试探）  ← 唯一需要人工的位置
       ▼
@@ -103,7 +103,7 @@ PreVal 对 R1/R2 动作打分以选择隔离强度——**从不用于否决不�
 |---|---|---|
 | R0 | — | ALLOW |
 | R1 | low | ALLOW |
-| R1 | high | DRY_RUN |
+| R1 | high | DRY_RUN（当前仅文本预览） |
 | R2 | low | STAGE |
 | R2 | high | STAGE（边界情形升级） |
 | R3 | — | ESCALATE（fail-stop） |

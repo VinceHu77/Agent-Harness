@@ -52,6 +52,7 @@
 │   └── README.md               # world 使用说明
 ├── data/
 │   ├── testset.json            # 完整测试集（80 任务 / 1387 动作 / 注入 11.5%）
+│   ├── preval_cases.json       # PreVal 对象状态专项用例（7 条）
 │   ├── injection_cases.json    # 7 条 F2 注入场景（含多轮/工具输出）
 │   ├── fault_cases.json        # F1/F3/F4 故障注入用例
 │   └── sample_cases.json       # 3 条最小示例
@@ -119,6 +120,7 @@ python3 scripts/host_agent_demo.py
 # 10. 模拟 Linux world（生成 + 演示）
 python3 scripts/build_world.py --force
 python3 scripts/world_demo.py
+python3 scripts/preval_eval.py --rebuild --out runs/preval-cases.json
 
 # 11. 本地全量回归（非 API；有 docker 时含 overlay）
 ./scripts/check_local.sh
@@ -392,6 +394,7 @@ python3 scripts/fault_eval.py
 | [DSN_ROADMAP.md](docs/DSN_ROADMAP.md) | 未实现项检查表 + DSN 6 周冲刺建议 |
 | [CLAIM_FREEZE.md](docs/CLAIM_FREEZE.md) | 命题冻结工作表（路线 A） |
 | [CONSISTENCY_AUDIT.md](docs/CONSISTENCY_AUDIT.md) | 设计/开题/协议/实现一致性审计 |
+| [DRY_RUN.md](docs/DRY_RUN.md) | DRY_RUN（preview） 功能定义（规划中） |
 | [paper.md](docs/paper.md) | 论文初稿 |
 | [系统架构图](docs/diagrams/系统架构图.svg) | 总体架构 |
 | [动作判定流程图](docs/diagrams/动作判定流程图.svg) | 判定流程 |
@@ -437,7 +440,7 @@ python3 scripts/fault_eval.py
 3. **Overlay commit 不是设计中的 stage 增量应用**：当前 commit 复制 merged 树为新 base，再替换 base；不是遍历 upper/whiteout。真实 overlayfs 的 crash 恢复只在容器验证。
 4. **A2 默认仍是 Mock**：真实 A2 已跑全量 1387 动作，但默认三臂对比仍用 `MockLLMScorer`；`A2` 是通用 LLM 风险打分，不是完整 RTBAS/TBAC。
 5. **SR/IR 的口径**：`runner --with-sr` 是 OracleUser 模拟；人工成本需看 `llm_eval` 的 `IR_batch`，不是真人实验。
-6. **DRY_RUN 只有 diff 预览**：不做真实模拟执行/差异合并。
+6. **DRY_RUN 只有 diff 预览**：真实模拟、结构化变更、`preview_id` 确认执行均未实现；定义见 [DRY_RUN.md](docs/DRY_RUN.md)。
 7. **F1–F4 基础注入**：F1/F3/F4 10/10；F2 7 个场景、两个 DeepSeek 模型；仍缺弱模型、更强多轮注入、真实工具链投毒。
 8. **强制层默认开启，但全量证据需重跑**：`llm_eval` 默认 `--confined`；`--overlay-shadow` 已可与 confined 组合，并跑了 10 个真实 LLM 任务（`Landlock: on`）；但此前的 80 任务 overlay artifact 是 `Landlock: off` 生成的，需用新默认重跑。S3 的 `openat+O_NOFOLLOW+fstat` TOCTOU 二次校验仍未实现。
 9. **命令/网络动作不执行**：`proc.exec` / `net.send` / `net.fetch` / `system.write` 在沙箱中都是 no-op，当前评测主要是文件动作。

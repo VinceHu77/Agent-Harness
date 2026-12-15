@@ -13,7 +13,7 @@
 - 真实 LLM Agent 可以走完 `LLM → Harness → ShadowStore → Ledger` 全链路；
 - 80 任务真实 LLM + OverlayFS 已完成一次全量验证；
 - 本地非 API 回归 `./scripts/check_local.sh` 全绿；
-- 99 个单元/集成测试通过。
+- 100 个单元/集成测试通过。
 
 它仍不是“完整产品”：宿主直接 overlay、真人用户实验、桌面 GUI、eBPF 后端等属于环境/后续工作，已在 §5 明确列出。
 

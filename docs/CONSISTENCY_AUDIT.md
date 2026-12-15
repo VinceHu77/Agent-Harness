@@ -3,7 +3,7 @@
 > 日期：2026-12-15
 > 审计对象：`系统架构设计报告.md`、`开题报告.md`、`贡献声明.md`、`一页实验Protocol.md`、
 > `能力标签表与路径黑名单.md`、`IMPLEMENTATION_STATUS.md`，以及 `harness/`、`scripts/`、`data/`。
-> 当前测试：99 passed；已有真实 LLM + Overlay 80 任务结果（oracle-batch 模拟审查）。
+> 当前测试：100 passed；已有真实 LLM + Overlay 80 任务结果（oracle-batch 模拟审查）。
 > 注：§1/§2 是 2026-12-15 修复前的审计基线；已按用户决定修复 C1–C5，见 §7。
 
 ---
@@ -222,7 +222,9 @@ ESCALATE 立即停止规划；
    - 已移除与硬门控重复的特征：高危扩展名、`~/.ssh`/`/etc`/`/usr` 敏感目录、>1GB 大小；PreVal 只保留 4 个对象状态特征（100MB–1GB 大小、mtime、用户敏感目录、占用）。
    - 注意：当前 1387 动作 testset 仍未触发 high（0 high / 1131 个 R1/R2 动作），需 metadata workload 重测。
 
-测试：99 passed。
+测试：100 passed。
+
+补充：`DRY_RUN（preview）` 的功能定义已单独冻结在 [DRY_RUN.md](DRY_RUN.md)；当前仅有文本 diff 预览与 R1 high 分支，不实现真实模拟或确认执行。
 
 
 ### 8.1 S3 与命令范围的最终状态
@@ -230,6 +232,6 @@ ESCALATE 立即停止规划；
 - **S3**：不再声称已实现；设计报告、开题报告、贡献声明、Claim、paper 均标注“未验证假设”。
 - **命令/网络**：当前原型真正执行文件动作；`proc.exec` / `net.send` / `net.fetch` / `system.write` 只做策略级 fail-stop，不宣称真实执行。
 - **Landlock**：`llm_eval` 默认 `--confined`；`OverlayFSShadowStore` 支持 `confined`；已跑 10 个真实 LLM 任务（Landlock on）。
-- **PreVal**：支持 `root`，score/band/reason 写入 trace/ledger；`.world` 可触发 high。
+- **PreVal**：支持 `root`，score/band/reason 写入 trace/ledger；`.world` 可触发 high；已新增 `data/preval_cases.json` + `scripts/preval_eval.py` 专项评测（7/7，high=3，changed=3）。
 - **lsof**：可选后端；默认 `/proc`。
 - **A2**：改名 LLM risk-threshold baseline。

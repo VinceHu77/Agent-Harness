@@ -78,3 +78,16 @@ def test_harness_logs_preval_and_uses_path_root(tmp_path):
     assert decision == Decision.ESCALATE
     assert harness.last_preval["band"] == "high"
     assert any(r["event"] == "PREVAL" for r in ledger.records)
+
+
+def test_preval_cases_evaluation(tmp_path):
+    from scripts.preval_eval import evaluate_cases, DEFAULT_CASES
+    import json
+
+    world = build_world(tmp_path / "world")
+    payload = json.loads(DEFAULT_CASES.read_text(encoding="utf-8"))
+    rows = evaluate_cases(world, payload["cases"])
+    assert len(rows) == 7
+    assert sum(1 for r in rows if r["high"]) == 3
+    assert sum(1 for r in rows if r["with_preval"] != r["without_preval"]) == 3
+    assert all(r["ok"] for r in rows)
