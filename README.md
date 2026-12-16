@@ -1,10 +1,10 @@
 # 面向 Linux 桌面 Agent 的可靠性 Harness
 
-一个分层安全 Harness 的**研究原型**，对应 [系统架构设计报告](docs/系统架构设计报告.md) 与 [开题报告](docs/开题报告.md)。
+一个分层安全 Harness 的**研究原型**，配套有系统架构设计报告与开题报告。
 
 核心机制：**三层门控（硬门控 → PreVal → 调度）+ 副作用账本 + 影子暂存**，目标是在「危险动作零漏放」前提下最小化人工审查。
 
-> **当前状态**：决策链、规则表、三臂评测、真实 LLM Agent、批量 review（CLI）、持久化账本、Portable/OverlayFS 影子暂存、崩溃恢复均已实现并验证；宿主直接挂载 overlay 仍受 cap/userns 限制，默认真实 `$HOME` 需显式开启。详见 [环境与已知限制](#八环境与已知限制)。
+> **当前状态**：决策链、规则表、三臂评测、真实 LLM Agent、批量 review（CLI）、持久化账本、Portable/OverlayFS 影子暂存、崩溃恢复均已实现并验证；宿主直接挂载 overlay 仍受 cap/userns 限制，默认真实 `$HOME` 需显式开启。详见 [环境与已知限制](#七环境与已知限制)。
 
 ---
 
@@ -56,11 +56,6 @@
 │   ├── injection_cases.json    # 7 条 F2 注入场景（含多轮/工具输出）
 │   ├── fault_cases.json        # F1/F3/F4 故障注入用例
 │   └── sample_cases.json       # 3 条最小示例
-├── docs/
-│   ├── 系统架构设计报告.md      # 架构 + 规则表/DRY_RUN/Agent/结果/路线图/审计附录
-│   ├── 开题报告.md              # 研究计划 + 实验 Protocol 附录
-│   ├── paper.md                 # 论文初稿
-│   └── diagrams/               # 架构图、流程图、时序图、UML 类图
 ├── .env.example                # API key / 模型配置模板
 ├── pyproject.toml
 └── README.md
@@ -376,21 +371,7 @@ python3 scripts/fault_eval.py
 
 ---
 
-## 六、文档索引
-
-| 文档 | 内容 |
-|---|---|
-| [系统架构设计报告](docs/系统架构设计报告.md) | 架构与实现基线；§13–§19 整合原规则表、DRY_RUN、Agent 设计、实验结果、路线图与审计 |
-| [开题报告](docs/开题报告.md) | 研究背景、目标、计划；附录 A 为实验 Protocol |
-| [paper.md](docs/paper.md) | 论文初稿 |
-| [系统架构图](docs/diagrams/系统架构图.svg) | 总体架构 |
-| [动作判定流程图](docs/diagrams/动作判定流程图.svg) | 判定流程 |
-
-> 原辅助文档（规则表、DRY_RUN、Agent 设计、实验结果、路线图、审计等）已合并进上述三份 md 的附录，原件备份在 `.backup/docs-premerge-20261215.tar.gz`。
-
----
-
-## 七、实现依据
+## 六、实现依据
 
 - **目标**：可靠性 Harness，零漏放下界（MR=0）、最小人工审查、可恢复、开销可接受。
 - **约束**：fault 类威胁模型、Ubuntu 24.04（Linux ≥5.13）、PreVal 阈值 0.5、大小阈值 1GB、fail-stop、MVP 边界 fail-safe。
@@ -398,7 +379,7 @@ python3 scripts/fault_eval.py
 
 ---
 
-## 八、环境与已知限制
+## 七、环境与已知限制
 
 **当前已实现**：
 
@@ -440,16 +421,16 @@ python3 scripts/fault_eval.py
 
 ---
 
-## 九、开发约定
+## 八、开发约定
 
-- 核心包与运行脚本不引入第三方依赖；论文初稿在 `docs/paper.md`。
+- 核心包与运行脚本不引入第三方依赖。
 - LLM 批量评测会自动在 `runs/` 下生成 `.ledger.jsonl`，记录每个 harness 决策并 fsync。
 - 脚本通过 `Path(__file__).resolve().parents[1]` 定位项目根目录，保证从任意 cwd 运行。
-- 数据文件统一放 `data/`，文档与图放 `docs/`；新增模块必须带对应单测。
+- 数据文件统一放 `data/`；新增模块必须带对应单测。
 - 运行 `python3 -m pytest -q` 必须全绿后再提交。
 
 ---
 
-## 十、License
+## 九、License
 
 本项目采用 [MIT License](LICENSE)。

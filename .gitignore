@@ -7,6 +7,7 @@ venv/
 *.egg-info/
 build/
 dist/
+diagrams/
 paper.md
 system design.md
 # 运行时产物
@@ -23,3 +24,4 @@ runs/
 .slidep/
 .workbuddy/
 output/
+.DS_Store
